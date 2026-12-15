@@ -11,6 +11,10 @@ import pytest
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import CONF_API_KEY
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMocker,
+    AiohttpClientMockResponse,
+)
 
 from custom_components.winnipeg_transit.const import (
     CONF_ROUTE_KEY,
@@ -27,6 +31,8 @@ STOP_URL = f"{BASE}/stops/10641.json"
 ROUTES_URL = f"{BASE}/routes.json"
 SCHEDULE_URL = f"{BASE}/stops/10641/schedule.json"
 STATUS_URL = f"{BASE}/statuses/schedule.json"
+SERVICE_ADVISORIES_URL = f"{BASE}/service-advisories.json"
+SYSTEM_MESSAGES_URL = f"{BASE}/system-messages.json"
 STOP_NAME = "Southbound Main at Broadway (Union Station)"
 WPG = ZoneInfo("America/Winnipeg")
 NOW = datetime(2026, 12, 15, 8, 14, 0, tzinfo=WPG)
@@ -104,3 +110,56 @@ def mock_entry() -> MockConfigEntry:
         data={CONF_API_KEY: API_KEY},
         subentries_data=[stop_subentry()],
     )
+
+
+def service_advisory(**overrides: Any) -> dict[str, Any]:
+    """One serviceAdvisory in the v4 camelCase shape (as in reference.md)."""
+    raw: dict[str, Any] = {
+        "key": 6372,
+        "priority": 3,
+        "title": "(DEC 7/26) SB King Edward to WB Notre Dame blocked - routes D17, 43, 881",
+        "body": "Buses are detoured. Stops 10164 and 10165 are not served.",
+        "category": "Transit",
+        "updatedAt": "2026-12-07T08:20:06",
+        "type": "service-advisory",
+    }
+    raw.update(overrides)
+    return raw
+
+
+class FakeAdvisoryApi:
+    """Serves service-advisories and system-messages from mutable state.
+
+    Registered for every test, so entry setup never hits an unmocked URL.
+    aioclient_mock answers with the first registered mock that matches, so tests
+    change .service / .system / .status / .text instead of registering these URLs.
+    Call register() again after aioclient_mock.clear_requests().
+    """
+
+    def __init__(self, mocker: AiohttpClientMocker) -> None:
+        self._mocker = mocker
+        self.service: Any = []
+        self.system: Any = []
+        self.status = 200
+        self.text = ""
+        self.register()
+
+    def register(self) -> None:
+        self._mocker.get(SERVICE_ADVISORIES_URL, side_effect=self._service)
+        self._mocker.get(SYSTEM_MESSAGES_URL, side_effect=self._system)
+
+    def _response(self, url: Any, payload: dict[str, Any]) -> AiohttpClientMockResponse:
+        if self.status != 200:
+            return AiohttpClientMockResponse("GET", url, status=self.status, text=self.text)
+        return AiohttpClientMockResponse("GET", url, json=payload)
+
+    async def _service(self, method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        return self._response(url, {"serviceAdvisories": self.service})
+
+    async def _system(self, method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        return self._response(url, {"systemMessages": self.system})
+
+
+@pytest.fixture(autouse=True)
+def advisory_api(aioclient_mock: AiohttpClientMocker) -> FakeAdvisoryApi:
+    return FakeAdvisoryApi(aioclient_mock)

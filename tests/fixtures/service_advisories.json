@@ -1,0 +1,14 @@
+{
+    "serviceAdvisories": [
+        {
+            "key": 6372,
+            "priority": 3,
+            "title": "(DEC 7/26) SB King Edward to WB Notre Dame blocked - routes D17, 43, 881",
+            "body": "As of Dec 07, 2026 09:00, routes D17, 43 and 881 are under the effects of a detour. This detour affects the following stop:\n\n* 21020 - Westbound Notre Dame at King Edward\n\nReroutes are as follows:\n\n* **Routes 43 (Watt - Logan to RRC Polytech), 881 (Brookside to RRC Polytech) and D17 (D17 to RRC Polytech)** from King Edward Street will reroute following these instructions:\n** Travel along King Edward Street and turn west on to Dublin Avenue\n** Continue along Dublin Avenue and turn north on to Sherwin Road\n** Continue along Sherwin Road and turn west on to Notre Dame Avenue\n** Continue along Notre Dame Avenue and turn north on to Dalton Crescent\n** Return to regular service",
+            "category": "Transit",
+            "updatedAt": "2026-12-07T08:20:06",
+            "type": "service-advisory"
+        }
+    ],
+    "queryTime": "2026-12-15T10:55:29"
+}

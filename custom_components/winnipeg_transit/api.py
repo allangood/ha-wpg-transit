@@ -75,6 +75,23 @@ class Departure:
         return round(self.delay_seconds / 60, 1)
 
 
+KIND_SERVICE_ADVISORY = "service_advisory"
+KIND_SYSTEM_MESSAGE = "system_message"
+
+
+@dataclass(frozen=True)
+class Advisory:
+    """A service advisory or a system message."""
+
+    key: str
+    kind: str
+    title: str
+    body: str
+    priority: int | None
+    category: str | None
+    updated_at: datetime | None
+
+
 def parse_time(value: str) -> datetime:
     """Parse an API timestamp (naive, Winnipeg local time) into an aware datetime."""
     parsed = datetime.fromisoformat(value)
@@ -116,6 +133,53 @@ def _parse_departure(raw: dict[str, Any]) -> Departure:
         variant_key=str(variant.get("key", "")),
         destination=str(variant.get("name", "")),
         bus_id=int(bus["key"]) if "key" in bus else None,
+    )
+
+
+def _optional_str(value: Any) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def _optional_int(value: Any) -> int | None:
+    return int(value) if value not in (None, "") else None
+
+
+def _parse_service_advisory(raw: dict[str, Any]) -> Advisory:
+    updated = raw.get("updatedAt")
+    return Advisory(
+        key=str(raw["key"]),
+        kind=KIND_SERVICE_ADVISORY,
+        title=str(raw["title"]).strip(),
+        body=str(raw.get("body") or "").strip(),
+        priority=_optional_int(raw.get("priority")),
+        category=_optional_str(raw.get("category")),
+        updated_at=parse_time(updated) if updated else None,
+    )
+
+
+def _parse_system_message(raw: dict[str, Any], index: int) -> Advisory | None:
+    """The live shape is unverified (always empty so far): use whichever text field exists."""
+
+    def first(*fields: str) -> str | None:
+        return next((t for f in fields if (t := _optional_str(raw.get(f)))), None)
+
+    title = first("title", "message", "text", "description")
+    if title is None:
+        return None
+    body = next(
+        (t for f in ("message", "text", "body") if (t := _optional_str(raw.get(f))) and t != title),
+        "",
+    )
+    updated = raw.get("updatedAt")
+    return Advisory(
+        key=str(raw.get("key", index)),
+        kind=KIND_SYSTEM_MESSAGE,
+        title=title,
+        body=body,
+        priority=_optional_int(raw.get("priority")),
+        category=_optional_str(raw.get("category")),
+        updated_at=parse_time(updated) if updated else None,
     )
 
 
@@ -195,3 +259,21 @@ class WinnipegTransitClient:
             ]
         except (KeyError, TypeError, ValueError, AttributeError):
             raise WinnipegTransitError("Unexpected schedule response") from None
+
+    async def async_get_service_advisories(self) -> list[Advisory]:
+        data = await self._get("service-advisories.json")
+        try:
+            return [_parse_service_advisory(raw) for raw in _as_list(data["serviceAdvisories"])]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise WinnipegTransitError("Unexpected service advisories response") from None
+
+    async def async_get_system_messages(self) -> list[Advisory]:
+        data = await self._get("system-messages.json")
+        try:
+            parsed = (
+                _parse_system_message(raw, index)
+                for index, raw in enumerate(_as_list(data["systemMessages"]))
+            )
+            return [message for message in parsed if message is not None]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise WinnipegTransitError("Unexpected system messages response") from None
