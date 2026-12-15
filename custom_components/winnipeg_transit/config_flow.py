@@ -34,7 +34,7 @@ API_KEY_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWOR
 class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Winnipeg Transit."""
 
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self) -> None:
         self._api_key: str = ""

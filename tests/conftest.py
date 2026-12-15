@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import CONF_API_KEY
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -80,17 +81,26 @@ def schedule_payload(*stops: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def stop_subentry(stop: int = 10641, route: str = "BLUE") -> ConfigSubentryData:
+    return ConfigSubentryData(
+        subentry_type="stop",
+        title=f"Stop {stop} – {route}",
+        unique_id=f"{stop}_{route}",
+        data={
+            CONF_STOP_NUMBER: stop,
+            CONF_STOP_NAME: STOP_NAME,
+            CONF_ROUTE_KEY: route,
+            CONF_ROUTE_NUMBER: route,
+        },
+    )
+
+
 @pytest.fixture
 def mock_entry() -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
-        title="Stop 10641 – BLUE",
-        unique_id="10641_BLUE",
-        data={
-            CONF_API_KEY: API_KEY,
-            CONF_STOP_NUMBER: 10641,
-            CONF_STOP_NAME: STOP_NAME,
-            CONF_ROUTE_KEY: "BLUE",
-            CONF_ROUTE_NUMBER: "BLUE",
-        },
+        title="Winnipeg Transit",
+        version=2,
+        data={CONF_API_KEY: API_KEY},
+        subentries_data=[stop_subentry()],
     )
