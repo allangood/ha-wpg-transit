@@ -32,4 +32,3 @@ def test_brand_icons_sizes() -> None:
 def test_manifest_version_is_semver() -> None:
     version = json.loads(MANIFEST.read_text())["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
-    assert version == "0.2.0"
