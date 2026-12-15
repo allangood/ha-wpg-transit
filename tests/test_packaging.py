@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.icon import async_get_icons
 from homeassistant.loader import async_get_integration
 from PIL import Image
 
@@ -32,3 +33,11 @@ def test_brand_icons_sizes() -> None:
 def test_manifest_version_is_semver() -> None:
     version = json.loads(MANIFEST.read_text())["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+
+
+async def test_entity_icons(hass: HomeAssistant) -> None:
+    """Icons chosen by the user: bus-clock, clock, alert sign."""
+    icons = (await async_get_icons(hass, "entity", {DOMAIN}))[DOMAIN]["sensor"]
+    assert icons["next_bus"]["default"] == "mdi:bus-clock"
+    assert icons["status"]["default"] == "mdi:clock-outline"
+    assert icons["advisories"]["default"] == "mdi:alert"

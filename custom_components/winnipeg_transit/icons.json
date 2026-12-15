@@ -1,0 +1,15 @@
+{
+  "entity": {
+    "sensor": {
+      "next_bus": {
+        "default": "mdi:bus-clock"
+      },
+      "status": {
+        "default": "mdi:clock-outline"
+      },
+      "advisories": {
+        "default": "mdi:alert"
+      }
+    }
+  }
+}
