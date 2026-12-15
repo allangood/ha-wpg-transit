@@ -1,6 +1,6 @@
 # Winnipeg Transit — Home Assistant custom integration
 
-HACS integration `winnipeg_transit`. One config entry = one stop + one route. Each entry exposes:
+HACS integration `winnipeg_transit`. One config entry (single instance, VERSION 2) holds the API key. Each stop + route is a config **subentry** of type `stop`, added with "Add stop". Each stop exposes:
 - **Next bus**: a timestamp sensor. It holds the first departure in the next 60 min, using the live estimate if there is one and the scheduled time otherwise.
 - **Status**: an enum sensor with `on_time`, `delayed`, `early`, `cancelled` or `no_service`.
 
@@ -10,9 +10,9 @@ Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.
 | File | Responsibility |
 |---|---|
 | `custom_components/winnipeg_transit/api.py` | The only module that talks HTTP: client, exceptions, dataclasses, parsing |
-| `coordinator.py` | 60 s polling, time window, sorting, `departure_status()`, error → HA exception mapping |
+| `coordinator.py` | One coordinator per stop subentry (`entry.runtime_data`: subentry_id → coordinator). Handles 60 s polling, the time window, sorting, `departure_status()`, and mapping errors to HA exceptions |
 | `sensor.py` | Entities. They only render `coordinator.data` |
-| `config_flow.py` | API key + stop → route dropdown, plus reauth |
+| `config_flow.py` | Main flow (key → first stop → route), `StopSubentryFlow` (stop → route), and reauth (one key for all stops). The two flows share module-level helpers |
 | `const.py` | Constants, status values, windows |
 | `translations/en.json` | Every UI string (config flow, entity names, enum states) |
 | `brand/` | `icon.png` / `icon@2x.png`. Regenerate with `scripts/draw_icon.py` |
