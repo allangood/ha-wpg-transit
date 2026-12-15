@@ -152,6 +152,10 @@ class WinnipegTransitClient:
         except ValueError:
             raise WinnipegTransitError("Response was not valid JSON") from None
 
+    async def async_validate_key(self) -> None:
+        """Check the key with a cheap call; raises InvalidApiKey if it is rejected."""
+        await self._get("statuses/schedule.json")
+
     async def async_get_stop(self, stop_number: int) -> Stop:
         data = await self._get(f"stops/{stop_number}.json")
         try:

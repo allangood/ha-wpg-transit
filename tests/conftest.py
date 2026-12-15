@@ -25,6 +25,7 @@ BASE = "https://api.winnipegtransit.com/v4"
 STOP_URL = f"{BASE}/stops/10641.json"
 ROUTES_URL = f"{BASE}/routes.json"
 SCHEDULE_URL = f"{BASE}/stops/10641/schedule.json"
+STATUS_URL = f"{BASE}/statuses/schedule.json"
 STOP_NAME = "Southbound Main at Broadway (Union Station)"
 WPG = ZoneInfo("America/Winnipeg")
 NOW = datetime(2026, 12, 15, 8, 14, 0, tzinfo=WPG)
