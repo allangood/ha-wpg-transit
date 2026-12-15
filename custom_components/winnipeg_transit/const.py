@@ -1,0 +1,32 @@
+"""Constants for the Winnipeg Transit integration."""
+from __future__ import annotations
+
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+DOMAIN = "winnipeg_transit"
+API_BASE_URL = "https://api.winnipegtransit.com/v4"
+ATTRIBUTION = "Data provided by permission of Winnipeg Transit"
+WINNIPEG_TZ = ZoneInfo("America/Winnipeg")
+
+CONF_STOP_NUMBER = "stop_number"
+CONF_STOP_NAME = "stop_name"
+CONF_ROUTE_KEY = "route_key"
+CONF_ROUTE_NUMBER = "route_number"
+
+UPDATE_INTERVAL = timedelta(seconds=60)
+LOOKAHEAD = timedelta(minutes=60)
+LOOKBACK = timedelta(minutes=15)
+
+STATUS_ON_TIME = "on_time"
+STATUS_DELAYED = "delayed"
+STATUS_EARLY = "early"
+STATUS_CANCELLED = "cancelled"
+STATUS_NO_SERVICE = "no_service"
+STATUS_OPTIONS = [
+    STATUS_ON_TIME,
+    STATUS_DELAYED,
+    STATUS_EARLY,
+    STATUS_CANCELLED,
+    STATUS_NO_SERVICE,
+]

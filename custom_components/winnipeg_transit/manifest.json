@@ -1,0 +1,12 @@
+{
+  "domain": "winnipeg_transit",
+  "name": "Winnipeg Transit",
+  "codeowners": ["@allangood"],
+  "config_flow": true,
+  "documentation": "https://github.com/allangood/ha-wpg-transit",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/allangood/ha-wpg-transit/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

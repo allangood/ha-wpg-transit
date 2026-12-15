@@ -1,0 +1,55 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Winnipeg Transit",
+        "description": "Enter your Winnipeg Transit Open Data API key and the stop number. Get a free key at {signup_url}.",
+        "data": {
+          "api_key": "API key",
+          "stop_number": "Stop number"
+        }
+      },
+      "route": {
+        "title": "Choose a route",
+        "description": "Routes that serve stop {stop_number} ({stop_name}).",
+        "data": {
+          "route_key": "Route"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-enter API key",
+        "description": "Winnipeg Transit rejected the API key for stop {stop_number}. Enter a new key.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "invalid_api_key": "Invalid API key",
+      "stop_not_found": "Stop not found",
+      "cannot_connect": "Could not connect to the Winnipeg Transit API"
+    },
+    "abort": {
+      "already_configured": "This stop and route are already configured",
+      "no_routes": "No routes serve this stop",
+      "reauth_successful": "API key updated"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_bus": {
+        "name": "Next bus"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "on_time": "On time",
+          "delayed": "Delayed",
+          "early": "Early",
+          "cancelled": "Cancelled",
+          "no_service": "No service"
+        }
+      }
+    }
+  }
+}
