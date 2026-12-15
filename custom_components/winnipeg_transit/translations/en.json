@@ -28,6 +28,13 @@
         "data": {
           "api_key": "API key"
         }
+      },
+      "reconfigure": {
+        "title": "Change API key",
+        "description": "Enter a new Winnipeg Transit API key. It is used for every stop; your stops are kept.",
+        "data": {
+          "api_key": "API key"
+        }
       }
     },
     "error": {
@@ -38,7 +45,8 @@
     "abort": {
       "single_instance_allowed": "Winnipeg Transit is already set up. Use \"Add stop\" on the integration page to add more stops.",
       "no_routes": "No routes serve this stop",
-      "reauth_successful": "API key updated"
+      "reauth_successful": "API key updated",
+      "reconfigure_successful": "API key updated"
     }
   },
   "config_subentries": {

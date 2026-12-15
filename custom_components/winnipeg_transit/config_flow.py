@@ -61,6 +61,17 @@ def _client(hass: HomeAssistant, api_key: str) -> WinnipegTransitClient:
     return WinnipegTransitClient(async_get_clientsession(hass), api_key)
 
 
+async def _validate_key(hass: HomeAssistant, api_key: str) -> dict[str, str]:
+    """Check an API key; return form errors (empty when the key is accepted)."""
+    try:
+        await _client(hass, api_key).async_validate_key()
+    except InvalidApiKey:
+        return {CONF_API_KEY: "invalid_api_key"}
+    except WinnipegTransitError:
+        return {"base": "cannot_connect"}
+    return {}
+
+
 async def _lookup_stop(
     client: WinnipegTransitClient, stop_number: int
 ) -> tuple[Stop | None, list[Route], dict[str, str]]:
@@ -136,13 +147,8 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             api_key = user_input[CONF_API_KEY].strip()
-            try:
-                await _client(self.hass, api_key).async_validate_key()
-            except InvalidApiKey:
-                errors[CONF_API_KEY] = "invalid_api_key"
-            except WinnipegTransitError:
-                errors["base"] = "cannot_connect"
-            else:
+            errors = await _validate_key(self.hass, api_key)
+            if not errors:
                 self._api_key = api_key
                 return await self.async_step_stop()
         return self.async_show_form(
@@ -202,26 +208,39 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """The API rejected the key: ask for a new one."""
+        return await self._async_change_key(
+            self._get_reauth_entry(), user_input, "reauth_confirm", "reauth_successful"
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the API key at any time (entry menu → Reconfigure)."""
+        return await self._async_change_key(
+            self._get_reconfigure_entry(), user_input, "reconfigure", "reconfigure_successful"
+        )
+
+    async def _async_change_key(
+        self,
+        entry: ConfigEntry,
+        user_input: dict[str, Any] | None,
+        step_id: str,
+        success_reason: str,
+    ) -> ConfigFlowResult:
+        """Validate a new key and store it; shared by reauth and reconfigure."""
         errors: dict[str, str] = {}
         if user_input is not None:
             api_key = user_input[CONF_API_KEY].strip()
-            try:
-                await _client(self.hass, api_key).async_validate_key()
-            except InvalidApiKey:
-                errors[CONF_API_KEY] = "invalid_api_key"
-            except WinnipegTransitError:
-                errors["base"] = "cannot_connect"
-            else:
+            errors = await _validate_key(self.hass, api_key)
+            if not errors:
                 # Update only; the entry's update listener does the single reload.
                 # (async_update_reload_and_abort would reload a second time.)
-                entry = self._get_reauth_entry()
                 self.hass.config_entries.async_update_entry(
                     entry, data={**entry.data, CONF_API_KEY: api_key}
                 )
-                return self.async_abort(reason="reauth_successful")
-        return self.async_show_form(
-            step_id="reauth_confirm", data_schema=KEY_SCHEMA, errors=errors
-        )
+                return self.async_abort(reason=success_reason)
+        return self.async_show_form(step_id=step_id, data_schema=KEY_SCHEMA, errors=errors)
 
 
 class StopSubentryFlow(ConfigSubentryFlow):

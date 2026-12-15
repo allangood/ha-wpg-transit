@@ -31,6 +31,7 @@ Data refreshes every 60 seconds.
 
    Enter the API key, then the first stop number (shown on the stop sign or at winnipegtransit.com) and pick a route.
 4. To add more stops, open the integration and click **Add stop**. It asks only for the stop and the route, and every stop shares the one API key. If the key is ever rejected, re-authenticate once and every stop picks up the new key.
+5. To change the API key at any time (for example, to rotate it), open the integration, then ⋮ → **Reconfigure**, and enter the new key. Your stops are kept.
 
 ## Upgrading from 0.2.x
 
