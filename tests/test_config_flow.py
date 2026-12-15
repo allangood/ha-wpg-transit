@@ -300,3 +300,35 @@ async def test_revoked_key_with_two_stops_starts_one_reauth(
     flows = hass.config_entries.flow.async_progress()
     assert len(flows) == 1
     assert flows[0]["context"]["source"] == "reauth"
+
+
+async def test_reauth_reloads_once_without_warning(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Reauth must reload the entry exactly once and not trip HA's update-listener warning."""
+    from custom_components import winnipeg_transit
+
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    aioclient_mock.get(STATUS_URL, json=STATUS_OK)
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+
+    with patch.object(
+        winnipeg_transit, "async_setup_entry", wraps=winnipeg_transit.async_setup_entry
+    ) as setup_spy:
+        result = await mock_entry.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "new-test-key"}
+        )
+        await hass.async_block_till_done()
+
+    assert result["reason"] == "reauth_successful"
+    assert mock_entry.data[CONF_API_KEY] == "new-test-key"
+    assert setup_spy.call_count == 1
+    assert "update listener" not in caplog.text
