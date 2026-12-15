@@ -85,6 +85,12 @@ MATCHED_BY_ROUTE = "route"
 
 # "(DEC 7/26) " or "(JAN 11) " at the start of an advisory title.
 _DATE_TAG = re.compile(r"^\s*\([A-Za-z]{3,4}\.?\s*\d{1,2}(?:/\d{2,4})?\)\s*")
+# "Dec 11", "Dec. 11, 2026", "December 11th", "Jan 11 2027" anywhere in the text.
+_MONTH_DAY = re.compile(
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+"
+    r"\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s*\d{4}\b)?",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -112,7 +118,7 @@ def mentions(text: str, token: str) -> bool:
 def _match_reason(advisory: Advisory, stop_number: int, route_key: str) -> str | None:
     if advisory.kind == KIND_SYSTEM_MESSAGE:
         return MATCHED_BY_SYSTEM
-    text = f"{_DATE_TAG.sub('', advisory.title)}\n{advisory.body}"
+    text = _MONTH_DAY.sub(" ", f"{_DATE_TAG.sub('', advisory.title)}\n{advisory.body}")
     if mentions(text, str(stop_number)):
         return MATCHED_BY_STOP
     if mentions(text, route_key):

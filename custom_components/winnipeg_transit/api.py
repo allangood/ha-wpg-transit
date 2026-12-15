@@ -263,7 +263,7 @@ class WinnipegTransitClient:
     async def async_get_service_advisories(self) -> list[Advisory]:
         data = await self._get("service-advisories.json")
         try:
-            return [_parse_service_advisory(raw) for raw in _as_list(data["serviceAdvisories"])]
+            return [_parse_service_advisory(raw) for raw in _as_list(data.get("serviceAdvisories"))]
         except (KeyError, TypeError, ValueError, AttributeError):
             raise WinnipegTransitError("Unexpected service advisories response") from None
 
@@ -272,7 +272,7 @@ class WinnipegTransitClient:
         try:
             parsed = (
                 _parse_system_message(raw, index)
-                for index, raw in enumerate(_as_list(data["systemMessages"]))
+                for index, raw in enumerate(_as_list(data.get("systemMessages")))
             )
             return [message for message in parsed if message is not None]
         except (KeyError, TypeError, ValueError, AttributeError):

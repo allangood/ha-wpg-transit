@@ -309,3 +309,18 @@ async def test_advisory_coordinator_other_error(
     coordinator = await _advisory_coordinator(hass, mock_entry)
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "As of Dec 11, 2026 09:00, routes D17 and 43 are under the effects of a detour.",
+        "Starting Dec. 11 buses on route 43 will detour.",
+        "From December 11th until further notice, route 43 detours.",
+        "Until Jan 11 2027, route 43 detours.",
+    ],
+)
+def test_dates_in_body_do_not_match_routes(body: str) -> None:
+    """Final review Important 1: a month-day date in the body must not match route 11."""
+    assert advisories_for_stop([adv("Detour", body)], 10641, "11") == []
+    assert [m.matched_by for m in advisories_for_stop([adv("Detour", body)], 10641, "43")] == ["route"]

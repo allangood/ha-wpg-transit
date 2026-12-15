@@ -25,6 +25,8 @@ from custom_components.winnipeg_transit.api import (
 
 from .conftest import (
     API_KEY,
+    SERVICE_ADVISORIES_URL,
+    SYSTEM_MESSAGES_URL,
     FakeAdvisoryApi,
     ROUTES_URL,
     SCHEDULE_URL,
@@ -316,3 +318,16 @@ async def test_system_messages_empty_and_textless(
     assert await _client(hass).async_get_system_messages() == []
     advisory_api.system = []
     assert await _client(hass).async_get_system_messages() == []
+
+
+@pytest.mark.parametrize("payload", [{}, {"queryTime": "2026-12-15T10:52:40"}])
+async def test_missing_lists_are_empty(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, payload: dict
+) -> None:
+    """Final review Important 2: XML-derived JSON may omit an empty list entirely."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SERVICE_ADVISORIES_URL, json=payload)
+    aioclient_mock.get(SYSTEM_MESSAGES_URL, json=payload)
+    client = _client(hass)
+    assert await client.async_get_service_advisories() == []
+    assert await client.async_get_system_messages() == []

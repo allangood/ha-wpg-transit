@@ -68,8 +68,14 @@ actions:
   - action: notify.notify
     data:
       title: Winnipeg Transit advisory
-      message: "{{ state_attr('sensor.stop_10641_blue_advisories', 'advisories')[0].title }}"
+      message: >
+        {{ state_attr('sensor.stop_10641_blue_advisories', 'advisories')
+           | map(attribute='title') | join('\n') }}
 ```
+
+The message lists every current advisory, because the list is sorted by importance, not by age.
+The trigger fires when the count goes up, so if one advisory ends and another starts within the same
+10 minutes, no notification is sent.
 
 Advisories don't list affected routes or stops in a structured way, so matching is a text search.
 An advisory that describes an area without naming your route or stop is missed, and a short
