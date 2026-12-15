@@ -23,7 +23,7 @@ async def async_setup_entry(
     entry: WinnipegTransitConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    for subentry_id, coordinator in entry.runtime_data.items():
+    for subentry_id, coordinator in entry.runtime_data.schedules.items():
         async_add_entities(
             [NextBusSensor(coordinator), StatusSensor(coordinator)],
             config_subentry_id=subentry_id,

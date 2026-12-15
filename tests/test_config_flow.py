@@ -26,6 +26,7 @@ from custom_components.winnipeg_transit.const import (
 from .conftest import (
     API_KEY,
     NOW,
+    FakeAdvisoryApi,
     ROUTES_URL,
     SCHEDULE_URL,
     STATUS_URL,
@@ -103,7 +104,8 @@ async def test_full_flow_creates_entry_with_first_stop(
     ],
 )
 async def test_key_step_errors_then_recover(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_kwargs: dict, errors: dict
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi, mock_kwargs: dict, errors: dict
 ) -> None:
     aioclient_mock.get(STATUS_URL, **mock_kwargs)
     result = await _start(hass)
@@ -112,6 +114,7 @@ async def test_key_step_errors_then_recover(
     assert result["errors"] == errors
 
     aioclient_mock.clear_requests()
+    advisory_api.register()
     aioclient_mock.get(STATUS_URL, json=STATUS_OK)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_API_KEY: API_KEY})
     assert result["step_id"] == "stop"
@@ -275,6 +278,7 @@ async def test_reauth_invalid_key(
 async def test_revoked_key_with_two_stops_starts_one_reauth(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Review focus 3."""
@@ -292,6 +296,7 @@ async def test_revoked_key_with_two_stops_starts_one_reauth(
     await hass.async_block_till_done()
 
     aioclient_mock.clear_requests()
+    advisory_api.register()
     aioclient_mock.get(SCHEDULE_URL, status=500, text="Invalid API Key")
     freezer.tick(timedelta(seconds=61))
     async_fire_time_changed(hass)
@@ -398,3 +403,23 @@ async def test_reconfigure_errors_keep_old_key(
     assert result["step_id"] == "reconfigure"
     assert result["errors"] == errors
     assert mock_entry.data[CONF_API_KEY] == API_KEY
+
+
+async def test_revoked_key_on_advisories_starts_one_reauth(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Review focus 2: both coordinators see the revoked key at setup; one reauth flow."""
+    freezer.move_to(NOW)
+    advisory_api.status, advisory_api.text = 500, "Invalid API Key"
+    aioclient_mock.get(SCHEDULE_URL, status=500, text="Invalid API Key")
+    mock_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+
+    flows = hass.config_entries.flow.async_progress()
+    assert len(flows) == 1
+    assert flows[0]["context"]["source"] == "reauth"

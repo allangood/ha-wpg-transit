@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.winnipeg_transit.api import Advisory, Departure, WinnipegTransitClient
 from custom_components.winnipeg_transit.coordinator import (
+    AdvisoryCoordinator,
     MatchedAdvisory,
     advisories_for_stop,
     mentions,
@@ -22,7 +23,15 @@ from custom_components.winnipeg_transit.coordinator import (
     departure_status,
 )
 
-from .conftest import API_KEY, NOW, SCHEDULE_URL, WPG, load_fixture
+from .conftest import (
+    API_KEY,
+    NOW,
+    SCHEDULE_URL,
+    WPG,
+    FakeAdvisoryApi,
+    load_fixture,
+    service_advisory,
+)
 
 
 def dep(
@@ -265,3 +274,38 @@ def test_ordering() -> None:
 
 def test_no_advisories() -> None:
     assert advisories_for_stop([], 10641, "BLUE") == []
+
+
+async def _advisory_coordinator(hass: HomeAssistant, entry: MockConfigEntry) -> AdvisoryCoordinator:
+    entry.add_to_hass(hass)
+    client = WinnipegTransitClient(async_get_clientsession(hass), API_KEY)
+    return AdvisoryCoordinator(hass, entry, client)
+
+
+async def test_advisory_coordinator_merges_both_endpoints(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, mock_entry: MockConfigEntry
+) -> None:
+    advisory_api.service = [service_advisory()]
+    advisory_api.system = [{"key": 1, "message": "Snow day"}]
+    coordinator = await _advisory_coordinator(hass, mock_entry)
+    data = await coordinator._async_update_data()
+    assert coordinator.update_interval == timedelta(minutes=10)
+    assert [(a.kind, a.key) for a in data] == [("service_advisory", "6372"), ("system_message", "1")]
+
+
+async def test_advisory_coordinator_invalid_key(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, mock_entry: MockConfigEntry
+) -> None:
+    advisory_api.status, advisory_api.text = 500, "Invalid API Key"
+    coordinator = await _advisory_coordinator(hass, mock_entry)
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+async def test_advisory_coordinator_other_error(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, mock_entry: MockConfigEntry
+) -> None:
+    advisory_api.status, advisory_api.text = 503, ""
+    coordinator = await _advisory_coordinator(hass, mock_entry)
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()

@@ -9,7 +9,12 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import WinnipegTransitClient
 from .const import SUBENTRY_TYPE_STOP
-from .coordinator import WinnipegTransitConfigEntry, WinnipegTransitCoordinator
+from .coordinator import (
+    AdvisoryCoordinator,
+    WinnipegTransitConfigEntry,
+    WinnipegTransitCoordinator,
+    WinnipegTransitData,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -17,18 +22,21 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WinnipegTransitConfigEntry) -> bool:
-    """Create one coordinator per stop subentry and set up the sensors."""
+    """Create the advisory coordinator and one schedule coordinator per stop subentry."""
     client = WinnipegTransitClient(async_get_clientsession(hass), entry.data[CONF_API_KEY])
-    coordinators: dict[str, WinnipegTransitCoordinator] = {}
+    # async_refresh (not first_refresh): a failing fetch leaves its sensors unavailable
+    # instead of failing setup, and one failing stop must not block the others.
+    # An invalid key still starts reauth from inside the coordinator.
+    advisories = AdvisoryCoordinator(hass, entry, client)
+    await advisories.async_refresh()
+    schedules: dict[str, WinnipegTransitCoordinator] = {}
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_TYPE_STOP:
             continue
         coordinator = WinnipegTransitCoordinator(hass, entry, subentry, client)
-        # async_refresh (not first_refresh): one failing stop must not block the others.
-        # An invalid key still starts reauth from inside the coordinator.
         await coordinator.async_refresh()
-        coordinators[subentry_id] = coordinator
-    entry.runtime_data = coordinators
+        schedules[subentry_id] = coordinator
+    entry.runtime_data = WinnipegTransitData(schedules=schedules, advisories=advisories)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

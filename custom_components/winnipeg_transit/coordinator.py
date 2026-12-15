@@ -21,6 +21,7 @@ from .api import (
     WinnipegTransitError,
 )
 from .const import (
+    ADVISORY_UPDATE_INTERVAL,
     CONF_ROUTE_KEY,
     CONF_STOP_NUMBER,
     DOMAIN,
@@ -39,7 +40,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DELAY_THRESHOLD_SECONDS = 60
 
-type WinnipegTransitConfigEntry = ConfigEntry[dict[str, WinnipegTransitCoordinator]]
+type WinnipegTransitConfigEntry = ConfigEntry[WinnipegTransitData]
 
 
 @dataclass(frozen=True)
@@ -176,3 +177,42 @@ class WinnipegTransitCoordinator(DataUpdateCoordinator[ScheduleData]):
         except WinnipegTransitError as err:
             raise UpdateFailed(str(err)) from err
         return build_schedule(departures, now)
+
+
+class AdvisoryCoordinator(DataUpdateCoordinator[list[Advisory]]):
+    """Fetch service advisories and system messages for the whole entry."""
+
+    config_entry: WinnipegTransitConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: WinnipegTransitConfigEntry,
+        client: WinnipegTransitClient,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} advisories",
+            update_interval=ADVISORY_UPDATE_INTERVAL,
+        )
+        self.client = client
+
+    async def _async_update_data(self) -> list[Advisory]:
+        try:
+            service = await self.client.async_get_service_advisories()
+            system = await self.client.async_get_system_messages()
+        except InvalidApiKey as err:
+            raise ConfigEntryAuthFailed("Winnipeg Transit rejected the API key") from err
+        except WinnipegTransitError as err:
+            raise UpdateFailed(str(err)) from err
+        return service + system
+
+
+@dataclass
+class WinnipegTransitData:
+    """What a loaded entry keeps in runtime_data."""
+
+    schedules: dict[str, WinnipegTransitCoordinator]
+    advisories: AdvisoryCoordinator

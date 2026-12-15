@@ -221,7 +221,9 @@ async def test_two_stops_create_four_sensors(
         "sensor.stop_10641_fx2_status",
     ):
         assert hass.states.get(entity_id) is not None, entity_id
-    routes = sorted(url.query["route"] for _, url, _, _ in aioclient_mock.mock_calls)
+    routes = sorted(
+        url.query["route"] for _, url, _, _ in aioclient_mock.mock_calls if "route" in url.query
+    )
     assert routes == ["BLUE", "FX2"]
 
 
