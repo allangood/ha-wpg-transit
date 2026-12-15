@@ -54,9 +54,9 @@ Parse defensively: `key` from `key` (else the index), `title` from the first pre
 Items with no text are dropped. Document this in `reference.md` as unverified; replace with a real
 fixture once one is seen.
 
-**Expired advisories:** during implementation, capture a live `service-advisories` response into
-`tests/fixtures/service_advisories.json` (key removed, `grep -F` checked). If it contains advisories
-older than they should be, add a `max-age` parameter and record the value and reason here.
+**Expired advisories:** checked live on 2026-12-15: the list held 1 advisory (key 6372, priority 3,
+updated 2026-12-07, an active detour) and nothing stale, so no `max-age` filter is used. The live
+response is saved as `tests/fixtures/service_advisories.json` (key removed, `grep -F` checked).
 
 ## Matching (pure function in `coordinator.py`)
 
