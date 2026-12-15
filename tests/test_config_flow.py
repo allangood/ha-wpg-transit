@@ -332,3 +332,69 @@ async def test_reauth_reloads_once_without_warning(
     assert mock_entry.data[CONF_API_KEY] == "new-test-key"
     assert setup_spy.call_count == 1
     assert "update listener" not in caplog.text
+
+
+async def test_reconfigure_changes_key_and_reloads_once(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The API key can be changed at any time from the entry's Reconfigure menu."""
+    from custom_components import winnipeg_transit
+
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    aioclient_mock.get(STATUS_URL, json=STATUS_OK)
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    subentries_before = dict(mock_entry.subentries)
+
+    with patch.object(
+        winnipeg_transit, "async_setup_entry", wraps=winnipeg_transit.async_setup_entry
+    ) as setup_spy:
+        result = await mock_entry.start_reconfigure_flow(hass)
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "reconfigure"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "  rotated-key\n"}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert mock_entry.data[CONF_API_KEY] == "rotated-key"
+    assert dict(mock_entry.subentries) == subentries_before
+    assert setup_spy.call_count == 1
+    assert "update listener" not in caplog.text
+    _, url, _, _ = [c for c in aioclient_mock.mock_calls if c[1].path.endswith("statuses/schedule.json")][-1]
+    assert url.query["api-key"] == "rotated-key"
+
+
+@pytest.mark.parametrize(
+    ("mock_kwargs", "errors"),
+    [
+        ({"status": 500, "text": "Invalid API Key"}, {CONF_API_KEY: "invalid_api_key"}),
+        ({"exc": TimeoutError()}, {"base": "cannot_connect"}),
+    ],
+)
+async def test_reconfigure_errors_keep_old_key(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    mock_setup_entry: None,
+    mock_kwargs: dict,
+    errors: dict,
+) -> None:
+    mock_entry.add_to_hass(hass)
+    aioclient_mock.get(STATUS_URL, **mock_kwargs)
+    result = await mock_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: "bad-key"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert result["errors"] == errors
+    assert mock_entry.data[CONF_API_KEY] == API_KEY

@@ -12,7 +12,7 @@ Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.
 | `custom_components/winnipeg_transit/api.py` | The only module that talks HTTP: client, exceptions, dataclasses, parsing |
 | `coordinator.py` | One coordinator per stop subentry (`entry.runtime_data`: subentry_id → coordinator). Handles 60 s polling, the time window, sorting, `departure_status()`, and mapping errors to HA exceptions |
 | `sensor.py` | Entities. They only render `coordinator.data` |
-| `config_flow.py` | Main flow (key → first stop → route), `StopSubentryFlow` (stop → route), and reauth (one key for all stops). The two flows share module-level helpers |
+| `config_flow.py` | Main flow (key → first stop → route), `StopSubentryFlow` (stop → route), reauth and reconfigure (change the one key for all stops; both use `_async_change_key`). The flows share module-level helpers |
 | `const.py` | Constants, status values, windows |
 | `translations/en.json` | Every UI string (config flow, entity names, enum states) |
 | `brand/` | `icon.png` / `icon@2x.png`. Regenerate with `scripts/draw_icon.py` |
