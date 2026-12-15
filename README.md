@@ -14,8 +14,9 @@ For one stop and one route you get:
 |---|---|
 | **Next bus** (`sensor.stop_<stop>_<route>_next_bus`) | When the first bus in the next 60 minutes leaves, using the live estimate when there is one. Attributes: `scheduled`, `estimated`, `destination`, `variant`, `bus_id`, `delay_minutes`, `cancelled`, `next_running`, `upcoming` (every departure in the hour). |
 | **Status** (`sensor.stop_<stop>_<route>_status`) | `on_time`, `delayed`, `early` (a minute or more off schedule), `cancelled`, or `no_service` when no bus is due within the hour. |
+| **Advisories** (`sensor.stop_<stop>_<route>_advisories`) | How many Winnipeg Transit service advisories and system messages affect this stop. An advisory counts when its title or text names the route (e.g. `BLUE`, `43`) or the stop number; every system message counts. Attribute `advisories`: a list of `title`, `body`, `priority` (1 is highest), `category`, `updated_at`, `type` and `matched_by` (`route`, `stop` or `system`), system messages first, then by priority and newest. |
 
-Data refreshes every 60 seconds.
+Bus times refresh every 60 seconds; advisories every 10 minutes (one fetch shared by all stops).
 
 ## Install
 
@@ -51,6 +52,29 @@ actions:
         The {{ state_attr('sensor.stop_10641_blue_next_bus', 'destination') }} bus is
         {{ state_attr('sensor.stop_10641_blue_next_bus', 'delay_minutes') }} min late.
 ```
+
+## Example: notify about a new advisory for your stop
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.stop_10641_blue_advisories
+conditions:
+  - condition: template
+    value_template: >
+      {{ trigger.from_state.state not in ['unavailable', 'unknown']
+         and trigger.to_state.state | int(0) > trigger.from_state.state | int(0) }}
+actions:
+  - action: notify.notify
+    data:
+      title: Winnipeg Transit advisory
+      message: "{{ state_attr('sensor.stop_10641_blue_advisories', 'advisories')[0].title }}"
+```
+
+Advisories don't list affected routes or stops in a structured way, so matching is a text search.
+An advisory that describes an area without naming your route or stop is missed, and a short
+numeric route can occasionally match an unrelated number; `matched_by` shows why each one counted.
+If the advisory fetch fails, the sensor is `unavailable` rather than `0`.
 
 ## Development
 

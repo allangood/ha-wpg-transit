@@ -3,6 +3,7 @@
 HACS integration `winnipeg_transit`. One config entry (single instance, VERSION 2) holds the API key. Each stop + route is a config **subentry** of type `stop`, added with "Add stop". Each stop exposes:
 - **Next bus**: a timestamp sensor. It holds the first departure in the next 60 min, using the live estimate if there is one and the scheduled time otherwise.
 - **Status**: an enum sensor with `on_time`, `delayed`, `early`, `cancelled` or `no_service`.
+- **Advisories**: a count sensor of service advisories that name the route key or stop number in their text, plus every system message. Attribute `advisories` holds the items.
 
 Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.py` or adding anything that calls the API, load the project skill **`winnipeg-transit-api`** (`.claude/skills/winnipeg-transit-api/`). It covers endpoints, response quirks and the patterns this code uses.
 
@@ -10,14 +11,15 @@ Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.
 | File | Responsibility |
 |---|---|
 | `custom_components/winnipeg_transit/api.py` | The only module that talks HTTP: client, exceptions, dataclasses, parsing |
-| `coordinator.py` | One coordinator per stop subentry (`entry.runtime_data`: subentry_id → coordinator). Handles 60 s polling, the time window, sorting, `departure_status()`, and mapping errors to HA exceptions |
+| `coordinator.py` | One schedule coordinator per stop subentry (60 s) and one `AdvisoryCoordinator` per entry (10 min). `entry.runtime_data` is `WinnipegTransitData(schedules: subentry_id → coordinator, advisories)`. Handles the time window, sorting, `departure_status()`, `advisories_for_stop()` matching, and mapping errors to HA exceptions |
 | `sensor.py` | Entities. They only render `coordinator.data` |
 | `config_flow.py` | Main flow (key → first stop → route), `StopSubentryFlow` (stop → route), reauth and reconfigure (change the one key for all stops; both use `_async_change_key`). The flows share module-level helpers |
 | `const.py` | Constants, status values, windows |
+| `icons.json` | Entity icons: Next bus `mdi:bus-clock`, Status `mdi:clock-outline`, Advisories `mdi:alert` |
 | `translations/en.json` | Every UI string (config flow, entity names, enum states) |
 | `brand/` | `icon.png` / `icon@2x.png`. Regenerate with `scripts/draw_icon.py` |
-| `tests/` | pytest + `pytest-homeassistant-custom-component`. HTTP is mocked with `aioclient_mock`, and `tests/fixtures/` holds real API captures |
-| `docs/superpowers/` | Original design spec and implementation plan |
+| `tests/` | pytest + `pytest-homeassistant-custom-component`. HTTP is mocked with `aioclient_mock`, and `tests/fixtures/` holds real API captures. `conftest.py`'s autouse `advisory_api` fake serves the two advisory URLs: change its fields instead of registering them |
+| `docs/superpowers/` | Design specs and implementation plans |
 
 ## Rules
 - **Never commit an API key.** Tests use `test-api-key`. Before every commit run `WPG_TRANSIT_KEY=<key> bash scripts/check-secrets.sh`. Never put the key in fixtures, logs, exception messages or docs.
@@ -25,7 +27,7 @@ Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.
 - Entities stay thin. Logic goes in `coordinator.py` (pure functions are easiest to test) and parsing goes in `api.py`.
 - Every new user-facing string goes in `translations/en.json`, and entities use `translation_key`.
 - Attributes that change every poll go in `_unrecorded_attributes`, so the recorder database doesn't grow.
-- Times are Winnipeg local time. Use `const.WINNIPEG_TZ` and never the host or HA timezone.
+- Times are Winnipeg local time. Use `const.WINNIPEG_TZ` and never the host or HA timezone. Never hard-code the UTC offset: tzdata 2026f+ has Winnipeg on UTC−5 year-round from late 2026, older tzdata says −6 in winter. In tests, build expected times with `WPG`.
 
 ## Commands
 ```bash
