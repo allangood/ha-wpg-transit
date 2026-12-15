@@ -5,6 +5,9 @@
 Next-bus sensors for a Winnipeg Transit stop, using the official
 [Winnipeg Transit Open Data API v4](https://api.winnipegtransit.com/home/api/v4).
 
+[![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=allangood&repository=ha-wpg-transit&category=integration)
+[![Open your Home Assistant instance and start setting up the Winnipeg Transit integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=winnipeg_transit)
+
 For one stop and one route you get:
 
 | Entity | What it shows |
@@ -17,8 +20,16 @@ Data refreshes every 60 seconds.
 ## Install
 
 1. Get a free API key: sign up at https://api.winnipegtransit.com/home/users/new.
-2. In HACS → ⋮ → **Custom repositories**, add `https://github.com/allangood/ha-wpg-transit` with category **Integration**, then install **Winnipeg Transit** and restart Home Assistant.
-3. Settings → Devices & services → **Add integration** → **Winnipeg Transit**. Enter the API key, then the first stop number (shown on the stop sign or at winnipegtransit.com) and pick a route.
+2. Install with HACS, then restart Home Assistant. This button opens the repository in HACS:
+
+   [![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=allangood&repository=ha-wpg-transit&category=integration)
+
+   Or add it by hand: in HACS → ⋮ → **Custom repositories**, add `https://github.com/allangood/ha-wpg-transit` with category **Integration**, then install **Winnipeg Transit**.
+3. Add the integration with this button, or go to Settings → Devices & services → **Add integration** → **Winnipeg Transit**:
+
+   [![Open your Home Assistant instance and start setting up the Winnipeg Transit integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=winnipeg_transit)
+
+   Enter the API key, then the first stop number (shown on the stop sign or at winnipegtransit.com) and pick a route.
 4. To add more stops, open the integration and click **Add stop**. It asks only for the stop and the route, and every stop shares the one API key. If the key is ever rejected, re-authenticate once and every stop picks up the new key.
 
 ## Upgrading from 0.2.x
