@@ -203,6 +203,18 @@ them. Edited copies cover the cases live data did not show.
 
 Validation in CI: hassfest, HACS action, pytest.
 
+## API key hygiene
+
+- The key never appears in code, tests, fixtures, docs or commit history.
+  Tests use the dummy key `test-api-key`; HTTP is always mocked.
+- During development the real key lives only in an untracked file
+  (`.env`, or outside the repo) and is read via the `WPG_TRANSIT_KEY`
+  environment variable for any manual live check.
+- `.gitignore` excludes `.env`, `.env.*`, `*.key`, `secrets.yaml` and
+  `api_key*`.
+- Before every commit, `git grep` the staged tree for the key and refuse to
+  commit on a match.
+
 ## Deployment
 
 1. Push to `allangood/ha-wpg-transit`; add it to HACS as a custom repository

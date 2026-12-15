@@ -1,0 +1,39 @@
+# Secrets — never commit the Winnipeg Transit API key
+.env
+.env.*
+*.key
+.key
+secrets.yaml
+api_key*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Test / tooling caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# Local Home Assistant dev config
+config/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
