@@ -82,6 +82,8 @@ Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`).
 ```
 - `priority`: 1 is highest and 5 is lowest. The filter returns that priority *or higher*.
 - There is no structured route or stop list. Routes and stops are only mentioned in `title` and `body` text, so matching an advisory to a route means text search.
+- The integration requests it with **no filters** (`AdvisoryCoordinator`, every 10 min). Probe on 2026-12-15: 1 advisory, an active detour updated 8 days earlier, nothing stale, so no `max-age` is used. Captured as `tests/fixtures/service_advisories.json`.
+- Titles start with a date tag, `(MON D/YY)` such as `(DEC 7/26)`. `advisories_for_stop()` strips it before matching so route 7 doesn't match "DEC 7". Bodies also contain dates and times ("As of Dec 07, 2026 09:00"). Month-day dates ("Dec 11", "Dec. 11, 2026", "December 11th") are removed from title and body before matching; times like `09:00` are rejected by the token rule in `mentions()`.
 
 ## Statuses, holidays, system messages
 | Request | Status | Shape |
@@ -89,7 +91,7 @@ Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`).
 | `statuses` | ✔ live | `{"statuses":[{"name":"omnibus","value":"normal","description":…,"updatedAt":…},{"name":"schedule","value":"regular","message":"Winnipeg Transit is currently operating regular service"}]}` |
 | `statuses/schedule` | ✔ live | `{"status":{"name":"schedule","value":"regular","message":…}}` |
 | `holidays` | ✔ live | `{"holidays":[{"date":"2026-12-25","description":"Christmas ","scheduleType":"Sunday"},…]}`. Note the trailing spaces in `description`. |
-| `system-messages` | ✔ live | `{"systemMessages":[]}` |
+| `system-messages` | ✔ live | `{"systemMessages":[],"queryTime":…}`. Always empty so far, so the **item shape is unverified**. The parser takes the title from the first of `title`, `message`, `text`, `description`, the body from `message`, `text` or `body` (when it differs from the title), and drops items with no text. Capture a fixture when one appears. |
 
 ## Locations, streets, trip planner (docs, partially live)
 - `locations?lat=&lon=&distance=&max-results=` (distance defaults to 100 m, results to 5) and `locations:forks` (✔ live). Results are addresses, intersections (key `"{key}:{street}@{cross}"`) or monuments.

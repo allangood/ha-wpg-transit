@@ -5,15 +5,26 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTRIBUTION, CONF_STOP_NAME, DOMAIN, STATUS_OPTIONS
+from .const import (
+    ATTRIBUTION,
+    CONF_ROUTE_KEY,
+    CONF_STOP_NAME,
+    CONF_STOP_NUMBER,
+    DOMAIN,
+    STATUS_OPTIONS,
+)
 from .coordinator import (
+    AdvisoryCoordinator,
+    MatchedAdvisory,
     WinnipegTransitConfigEntry,
     WinnipegTransitCoordinator,
+    advisories_for_stop,
     departure_status,
 )
 
@@ -23,15 +34,31 @@ async def async_setup_entry(
     entry: WinnipegTransitConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    for subentry_id, coordinator in entry.runtime_data.items():
+    data = entry.runtime_data
+    for subentry_id, coordinator in data.schedules.items():
         async_add_entities(
-            [NextBusSensor(coordinator), StatusSensor(coordinator)],
+            [
+                NextBusSensor(coordinator),
+                StatusSensor(coordinator),
+                AdvisoriesSensor(data.advisories, coordinator.subentry),
+            ],
             config_subentry_id=subentry_id,
         )
 
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
+
+
+def _stop_device_info(subentry: ConfigSubentry) -> DeviceInfo:
+    """One device per stop subentry, shared by all of its sensors."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, str(subentry.unique_id))},
+        name=subentry.title,
+        manufacturer="Winnipeg Transit",
+        model=subentry.data[CONF_STOP_NAME],
+        entry_type=DeviceEntryType.SERVICE,
+    )
 
 
 class WinnipegTransitEntity(CoordinatorEntity[WinnipegTransitCoordinator]):
@@ -45,13 +72,7 @@ class WinnipegTransitEntity(CoordinatorEntity[WinnipegTransitCoordinator]):
         subentry = coordinator.subentry
         self._attr_translation_key = key
         self._attr_unique_id = f"{subentry.unique_id}_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, str(subentry.unique_id))},
-            name=subentry.title,
-            manufacturer="Winnipeg Transit",
-            model=subentry.data[CONF_STOP_NAME],
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = _stop_device_info(subentry)
 
 
 class NextBusSensor(WinnipegTransitEntity, SensorEntity):
@@ -115,3 +136,48 @@ class StatusSensor(WinnipegTransitEntity, SensorEntity):
         if self.coordinator.data is None:
             return None
         return departure_status(self.coordinator.data.first)
+
+
+def _advisory_attributes(match: MatchedAdvisory) -> dict[str, Any]:
+    advisory = match.advisory
+    return {
+        "title": advisory.title,
+        "body": advisory.body,
+        "priority": advisory.priority,
+        "category": advisory.category,
+        "updated_at": _iso(advisory.updated_at),
+        "type": advisory.kind,
+        "matched_by": match.matched_by,
+    }
+
+
+class AdvisoriesSensor(CoordinatorEntity[AdvisoryCoordinator], SensorEntity):
+    """How many advisories and system messages affect this stop+route."""
+
+    _attr_has_entity_name = True
+    _attr_attribution = ATTRIBUTION
+    _attr_translation_key = "advisories"
+    # Bodies are long markdown; keep them out of the recorder database.
+    _unrecorded_attributes = frozenset({"advisories"})
+
+    def __init__(self, coordinator: AdvisoryCoordinator, subentry: ConfigSubentry) -> None:
+        super().__init__(coordinator)
+        self._stop_number: int = subentry.data[CONF_STOP_NUMBER]
+        self._route_key: str = subentry.data[CONF_ROUTE_KEY]
+        self._attr_unique_id = f"{subentry.unique_id}_advisories"
+        self._attr_device_info = _stop_device_info(subentry)
+
+    def _matches(self) -> list[MatchedAdvisory]:
+        return advisories_for_stop(self.coordinator.data, self._stop_number, self._route_key)
+
+    @property
+    def native_value(self) -> int | None:
+        if self.coordinator.data is None:
+            return None
+        return len(self._matches())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        if self.coordinator.data is None:
+            return {}
+        return {"advisories": [_advisory_attributes(m) for m in self._matches()]}

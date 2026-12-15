@@ -12,14 +12,26 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.winnipeg_transit.api import Departure, WinnipegTransitClient
+from custom_components.winnipeg_transit.api import Advisory, Departure, WinnipegTransitClient
 from custom_components.winnipeg_transit.coordinator import (
+    AdvisoryCoordinator,
+    MatchedAdvisory,
+    advisories_for_stop,
+    mentions,
     WinnipegTransitCoordinator,
     build_schedule,
     departure_status,
 )
 
-from .conftest import API_KEY, NOW, SCHEDULE_URL, WPG, load_fixture
+from .conftest import (
+    API_KEY,
+    NOW,
+    SCHEDULE_URL,
+    WPG,
+    FakeAdvisoryApi,
+    load_fixture,
+    service_advisory,
+)
 
 
 def dep(
@@ -171,3 +183,144 @@ async def test_coordinator_other_error_raises_update_failed(
     coordinator = await _coordinator(hass, mock_entry)
     with pytest.raises(UpdateFailed):
         await coordinator._async_update_data()
+
+
+def adv(
+    title: str,
+    body: str = "",
+    *,
+    kind: str = "service_advisory",
+    priority: int | None = 3,
+    updated: str | None = "2026-12-07T08:00:00",
+    key: str | None = None,
+) -> Advisory:
+    return Advisory(
+        key=key or title,
+        kind=kind,
+        title=title,
+        body=body,
+        priority=priority,
+        category="Transit",
+        updated_at=datetime.fromisoformat(updated).replace(tzinfo=WPG) if updated else None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "token", "expected"),
+    [
+        ("routes D17, 43, 11 detoured", "11", True),
+        ("Route 11.", "11", True),
+        ("(11) detour", "11", True),
+        ("Starting at 11:00 buses", "11", False),
+        ("Closed until 11/26", "11", False),
+        ("1100 Portage Ave", "11", False),
+        ("route D11 only", "11", False),
+        ("about 11.5 km", "11", False),
+        ("stops 5-11 closed", "11", False),
+        ("Blue line detour", "BLUE", True),
+        ("BLUE.", "BLUE", True),
+        ("variant BLUE-1-U only", "BLUE", False),
+        ("BLUELINE", "BLUE", False),
+        ("Stop 10641 closed", "10641", True),
+        ("Stop 106412 closed", "10641", False),
+    ],
+)
+def test_mentions(text: str, token: str, expected: bool) -> None:
+    """Review focus 3."""
+    assert mentions(text, token) is expected
+
+
+def test_date_tag_is_ignored() -> None:
+    """'(DEC 7/26)' and '(JAN 11)' must not match routes 7 / 11."""
+    items = [adv("(DEC 7/26) Main St closed"), adv("(JAN 11) Portage closed")]
+    assert advisories_for_stop(items, 10641, "7") == []
+    assert advisories_for_stop(items, 10641, "11") == []
+
+
+def test_matching_rules_and_matched_by() -> None:
+    system = adv("Reduced service", kind="system_message", priority=None)
+    by_route = adv("(DEC 7/26) Detour - routes BLUE, 43")
+    by_stop = adv("Stop closure", "Stop 10641 is not served.")
+    both = adv("Blue detour", "Stop 10641 moved")
+    other = adv("Route 43 detour", "Stop 10165 closed")
+    result = advisories_for_stop([other, by_route, by_stop, both, system], 10641, "BLUE")
+    got = {m.advisory.title: m.matched_by for m in result}
+    assert got == {
+        "Reduced service": "system",
+        "(DEC 7/26) Detour - routes BLUE, 43": "route",
+        "Stop closure": "stop",
+        "Blue detour": "stop",
+    }
+
+
+def test_system_messages_match_every_stop() -> None:
+    system = adv("Snow day", kind="system_message", priority=None)
+    assert advisories_for_stop([system], 99999, "FX2") == [MatchedAdvisory(system, "system")]
+
+
+def test_ordering() -> None:
+    """System first, then priority ascending (None last), then newest first. Review focus 5."""
+    p3_old = adv("BLUE a", priority=3, updated="2026-12-01T00:00:00")
+    p3_new = adv("BLUE b", priority=3, updated="2026-12-10T00:00:00")
+    p1 = adv("BLUE c", priority=1, updated="2026-11-01T00:00:00")
+    none = adv("BLUE d", priority=None, updated=None)
+    p3_undated = adv("BLUE e", priority=3, updated=None)
+    system = adv("System", kind="system_message", priority=None, updated=None)
+    result = advisories_for_stop([none, p3_old, p3_undated, system, p3_new, p1], 10641, "BLUE")
+    assert [m.advisory.title for m in result] == [
+        "System", "BLUE c", "BLUE b", "BLUE a", "BLUE e", "BLUE d"
+    ]
+
+
+def test_no_advisories() -> None:
+    assert advisories_for_stop([], 10641, "BLUE") == []
+
+
+async def _advisory_coordinator(hass: HomeAssistant, entry: MockConfigEntry) -> AdvisoryCoordinator:
+    entry.add_to_hass(hass)
+    client = WinnipegTransitClient(async_get_clientsession(hass), API_KEY)
+    return AdvisoryCoordinator(hass, entry, client)
+
+
+async def test_advisory_coordinator_merges_both_endpoints(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, mock_entry: MockConfigEntry
+) -> None:
+    advisory_api.service = [service_advisory()]
+    advisory_api.system = [{"key": 1, "message": "Snow day"}]
+    coordinator = await _advisory_coordinator(hass, mock_entry)
+    data = await coordinator._async_update_data()
+    assert coordinator.update_interval == timedelta(minutes=10)
+    assert [(a.kind, a.key) for a in data] == [("service_advisory", "6372"), ("system_message", "1")]
+
+
+async def test_advisory_coordinator_invalid_key(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, mock_entry: MockConfigEntry
+) -> None:
+    advisory_api.status, advisory_api.text = 500, "Invalid API Key"
+    coordinator = await _advisory_coordinator(hass, mock_entry)
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+async def test_advisory_coordinator_other_error(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, mock_entry: MockConfigEntry
+) -> None:
+    advisory_api.status, advisory_api.text = 503, ""
+    coordinator = await _advisory_coordinator(hass, mock_entry)
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "As of Dec 11, 2026 09:00, routes D17 and 43 are under the effects of a detour.",
+        "Starting Dec. 11 buses on route 43 will detour.",
+        "From December 11th until further notice, route 43 detours.",
+        "Until Jan 11 2027, route 43 detours.",
+    ],
+)
+def test_dates_in_body_do_not_match_routes(body: str) -> None:
+    """Final review Important 1: a month-day date in the body must not match route 11."""
+    assert advisories_for_stop([adv("Detour", body)], 10641, "11") == []
+    assert [m.matched_by for m in advisories_for_stop([adv("Detour", body)], 10641, "43")] == ["route"]

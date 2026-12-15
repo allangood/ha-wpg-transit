@@ -1,7 +1,7 @@
 """Tests for entry setup and the two sensors."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -15,15 +15,19 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from .conftest import (
     NOW,
+    WPG,
     SCHEDULE_URL,
     load_fixture,
     schedule_payload,
     scheduled_stop,
+    FakeAdvisoryApi,
+    service_advisory,
     stop_subentry,
 )
 
 NEXT_BUS = "sensor.stop_10641_blue_next_bus"
 STATUS = "sensor.stop_10641_blue_status"
+ADVISORIES = "sensor.stop_10641_blue_advisories"
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -221,7 +225,9 @@ async def test_two_stops_create_four_sensors(
         "sensor.stop_10641_fx2_status",
     ):
         assert hass.states.get(entity_id) is not None, entity_id
-    routes = sorted(url.query["route"] for _, url, _, _ in aioclient_mock.mock_calls)
+    routes = sorted(
+        url.query["route"] for _, url, _, _ in aioclient_mock.mock_calls if "route" in url.query
+    )
     assert routes == ["BLUE", "FX2"]
 
 
@@ -264,6 +270,7 @@ async def test_removing_a_stop_removes_its_entities(
     await hass.async_block_till_done()
 
     assert er.async_get(hass).async_get(NEXT_BUS) is None
+    assert er.async_get(hass).async_get(ADVISORIES) is None
     assert hass.states.get(NEXT_BUS) is None
     assert (
         dr.async_get(hass).async_get_device_by_identifier(
@@ -321,3 +328,128 @@ async def test_bulky_attributes_not_recorded(
     assert {"upcoming", "next_running", "estimated", "delay_minutes", "bus_id"} <= (
         entity._state_info["unrecorded_attributes"]
     )
+
+
+async def test_advisories_zero_when_nothing_matches(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    freezer.move_to(NOW)
+    advisory_api.service = [service_advisory()]  # routes D17, 43, 881; stops 10164/10165
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    state = hass.states.get(ADVISORIES)
+    assert state is not None
+    assert state.state == "0"
+    assert state.attributes["advisories"] == []
+    assert state.attributes["friendly_name"] == "Stop 10641 – BLUE Advisories"
+    assert state.attributes[ATTR_ATTRIBUTION] == "Data provided by permission of Winnipeg Transit"
+
+
+async def test_advisories_count_and_attributes(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    freezer.move_to(NOW)
+    advisory_api.service = [
+        service_advisory(),
+        service_advisory(key=7000, priority=2, title="(DEC 14/26) BLUE detour", body="Use stop 10650."),
+    ]
+    advisory_api.system = [{"key": 1, "message": "Reduced service due to snow"}]
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+
+    state = hass.states.get(ADVISORIES)
+    assert state.state == "2"
+    assert state.attributes["advisories"] == [
+        {
+            "title": "Reduced service due to snow",
+            "body": "",
+            "priority": None,
+            "category": None,
+            "updated_at": None,
+            "type": "system_message",
+            "matched_by": "system",
+        },
+        {
+            "title": "(DEC 14/26) BLUE detour",
+            "body": "Use stop 10650.",
+            "priority": 2,
+            "category": "Transit",
+            # Offset from the tz database (UTC-5 from late 2026 in tzdata 2026f+), not hard-coded.
+            "updated_at": datetime(2026, 12, 7, 8, 20, 6, tzinfo=WPG).isoformat(),
+            "type": "service_advisory",
+            "matched_by": "route",
+        },
+    ]
+    entity = er.async_get(hass).async_get(ADVISORIES)
+    assert entity.unique_id == "10641_BLUE_advisories"
+    next_bus = er.async_get(hass).async_get(NEXT_BUS)
+    assert entity.device_id == next_bus.device_id
+
+
+async def test_advisories_unavailable_when_fetch_fails_but_buses_work(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Review focus 1: never 0 when we don't know."""
+    freezer.move_to(NOW)
+    advisory_api.status, advisory_api.text = 503, ""
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(ADVISORIES).state == STATE_UNAVAILABLE
+    assert hass.states.get(STATUS).state == "delayed"
+
+    advisory_api.status = 200
+    advisory_api.service = [service_advisory(title="BLUE detour")]
+    freezer.tick(timedelta(minutes=10, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(ADVISORIES).state == "1"
+
+
+async def test_advisories_fetched_once_for_two_stops(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    entry = MockConfigEntry(
+        domain="winnipeg_transit",
+        title="Winnipeg Transit",
+        version=2,
+        data={"api_key": "test-api-key"},
+        subentries_data=[stop_subentry(route="BLUE"), stop_subentry(route="FX2")],
+    )
+    await _setup(hass, entry)
+    assert hass.states.get("sensor.stop_10641_fx2_advisories") is not None
+    paths = [url.path for _, url, _, _ in aioclient_mock.mock_calls]
+    assert paths.count("/v4/service-advisories.json") == 1
+    assert paths.count("/v4/system-messages.json") == 1
+
+
+async def test_advisories_attribute_not_recorded(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    from custom_components.winnipeg_transit.sensor import AdvisoriesSensor
+
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    entity = hass.data["entity_components"]["sensor"].get_entity(ADVISORIES)
+    assert isinstance(entity, AdvisoriesSensor)
+    assert "advisories" in entity._state_info["unrecorded_attributes"]

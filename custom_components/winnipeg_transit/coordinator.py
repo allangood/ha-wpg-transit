@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -11,8 +12,16 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import Departure, InvalidApiKey, WinnipegTransitClient, WinnipegTransitError
+from .api import (
+    KIND_SYSTEM_MESSAGE,
+    Advisory,
+    Departure,
+    InvalidApiKey,
+    WinnipegTransitClient,
+    WinnipegTransitError,
+)
 from .const import (
+    ADVISORY_UPDATE_INTERVAL,
     CONF_ROUTE_KEY,
     CONF_STOP_NUMBER,
     DOMAIN,
@@ -31,7 +40,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DELAY_THRESHOLD_SECONDS = 60
 
-type WinnipegTransitConfigEntry = ConfigEntry[dict[str, WinnipegTransitCoordinator]]
+type WinnipegTransitConfigEntry = ConfigEntry[WinnipegTransitData]
 
 
 @dataclass(frozen=True)
@@ -70,6 +79,75 @@ def build_schedule(
     return ScheduleData(departures=upcoming, first=first, next_running=next_running)
 
 
+MATCHED_BY_SYSTEM = "system"
+MATCHED_BY_STOP = "stop"
+MATCHED_BY_ROUTE = "route"
+
+# "(DEC 7/26) " or "(JAN 11) " at the start of an advisory title.
+_DATE_TAG = re.compile(r"^\s*\([A-Za-z]{3,4}\.?\s*\d{1,2}(?:/\d{2,4})?\)\s*")
+# "Dec 11", "Dec. 11, 2026", "December 11th", "Jan 11 2027" anywhere in the text.
+_MONTH_DAY = re.compile(
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+"
+    r"\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s*\d{4}\b)?",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class MatchedAdvisory:
+    """An advisory that affects a stop, and why."""
+
+    advisory: Advisory
+    matched_by: str
+
+
+def mentions(text: str, token: str) -> bool:
+    """True when token appears as a whole word, not inside a number, time or date.
+
+    The neighbours of the match may not be letters or digits, and may not be a
+    ':' '/' '.' '-' that is itself next to a digit (11:00, 11/26, 11.5, 5-11, BLUE-1-U).
+    """
+    pattern = (
+        r"(?<![A-Za-z0-9])(?<![0-9][:/.\-])"
+        + re.escape(token)
+        + r"(?![A-Za-z0-9])(?![:/.\-][0-9])"
+    )
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _match_reason(advisory: Advisory, stop_number: int, route_key: str) -> str | None:
+    if advisory.kind == KIND_SYSTEM_MESSAGE:
+        return MATCHED_BY_SYSTEM
+    text = _MONTH_DAY.sub(" ", f"{_DATE_TAG.sub('', advisory.title)}\n{advisory.body}")
+    if mentions(text, str(stop_number)):
+        return MATCHED_BY_STOP
+    if mentions(text, route_key):
+        return MATCHED_BY_ROUTE
+    return None
+
+
+def _sort_key(match: MatchedAdvisory) -> tuple[int, int, float]:
+    advisory = match.advisory
+    updated = advisory.updated_at
+    return (
+        0 if match.matched_by == MATCHED_BY_SYSTEM else 1,
+        advisory.priority if advisory.priority is not None else 99,
+        -updated.timestamp() if updated else float("inf"),
+    )
+
+
+def advisories_for_stop(
+    advisories: list[Advisory], stop_number: int, route_key: str
+) -> list[MatchedAdvisory]:
+    """Advisories that affect one stop+route, most important first."""
+    matches = [
+        MatchedAdvisory(advisory, reason)
+        for advisory in advisories
+        if (reason := _match_reason(advisory, stop_number, route_key)) is not None
+    ]
+    return sorted(matches, key=_sort_key)
+
+
 class WinnipegTransitCoordinator(DataUpdateCoordinator[ScheduleData]):
     """Fetch one stop+route schedule every minute."""
 
@@ -105,3 +183,42 @@ class WinnipegTransitCoordinator(DataUpdateCoordinator[ScheduleData]):
         except WinnipegTransitError as err:
             raise UpdateFailed(str(err)) from err
         return build_schedule(departures, now)
+
+
+class AdvisoryCoordinator(DataUpdateCoordinator[list[Advisory]]):
+    """Fetch service advisories and system messages for the whole entry."""
+
+    config_entry: WinnipegTransitConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: WinnipegTransitConfigEntry,
+        client: WinnipegTransitClient,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} advisories",
+            update_interval=ADVISORY_UPDATE_INTERVAL,
+        )
+        self.client = client
+
+    async def _async_update_data(self) -> list[Advisory]:
+        try:
+            service = await self.client.async_get_service_advisories()
+            system = await self.client.async_get_system_messages()
+        except InvalidApiKey as err:
+            raise ConfigEntryAuthFailed("Winnipeg Transit rejected the API key") from err
+        except WinnipegTransitError as err:
+            raise UpdateFailed(str(err)) from err
+        return service + system
+
+
+@dataclass
+class WinnipegTransitData:
+    """What a loaded entry keeps in runtime_data."""
+
+    schedules: dict[str, WinnipegTransitCoordinator]
+    advisories: AdvisoryCoordinator

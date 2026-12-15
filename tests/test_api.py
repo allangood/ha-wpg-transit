@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 import aiohttp
 import pytest
@@ -10,6 +11,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.winnipeg_transit.api import (
+    KIND_SERVICE_ADVISORY,
+    KIND_SYSTEM_MESSAGE,
+    Advisory,
     InvalidApiKey,
     Route,
     StopNotFound,
@@ -21,6 +25,9 @@ from custom_components.winnipeg_transit.api import (
 
 from .conftest import (
     API_KEY,
+    SERVICE_ADVISORIES_URL,
+    SYSTEM_MESSAGES_URL,
+    FakeAdvisoryApi,
     ROUTES_URL,
     SCHEDULE_URL,
     STOP_NAME,
@@ -30,6 +37,7 @@ from .conftest import (
     load_fixture,
     schedule_payload,
     scheduled_stop,
+    service_advisory,
 )
 
 
@@ -213,3 +221,113 @@ async def test_validate_key_errors(
     aioclient_mock.get(STATUS_URL, **mock_kwargs)
     with pytest.raises(exception):
         await _client(hass).async_validate_key()
+
+
+async def test_service_advisories_live_fixture(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, advisory_api: FakeAdvisoryApi
+) -> None:
+    advisory_api.service = load_fixture("service_advisories.json")["serviceAdvisories"]
+    advisories = await _client(hass).async_get_service_advisories()
+    assert len(advisories) == 1
+    first = advisories[0]
+    assert first.kind == KIND_SERVICE_ADVISORY
+    assert first.key == "6372"
+    assert first.priority == 3
+    assert first.title.startswith("(DEC 7/26)")
+    assert "21020" in first.body
+    assert first.updated_at == datetime(2026, 12, 7, 8, 20, 6, tzinfo=WPG)
+    _, url, _, _ = aioclient_mock.mock_calls[0]
+    assert url.path == "/v4/service-advisories.json"
+    assert url.query["api-key"] == API_KEY
+
+
+async def test_service_advisory_fields(hass: HomeAssistant, advisory_api: FakeAdvisoryApi) -> None:
+    advisory_api.service = [service_advisory()]
+    [advisory] = await _client(hass).async_get_service_advisories()
+    assert advisory == Advisory(
+        key="6372",
+        kind=KIND_SERVICE_ADVISORY,
+        title="(DEC 7/26) SB King Edward to WB Notre Dame blocked - routes D17, 43, 881",
+        body="Buses are detoured. Stops 10164 and 10165 are not served.",
+        priority=3,
+        category="Transit",
+        updated_at=datetime(2026, 12, 7, 8, 20, 6, tzinfo=WPG),
+    )
+
+
+async def test_service_advisory_minimal_fields(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi
+) -> None:
+    """Review focus 5: only key and title present."""
+    advisory_api.service = [{"key": 1, "title": "Detour"}]
+    [advisory] = await _client(hass).async_get_service_advisories()
+    assert advisory.body == ""
+    assert advisory.priority is None
+    assert advisory.category is None
+    assert advisory.updated_at is None
+
+
+@pytest.mark.parametrize(
+    ("value", "count"),
+    [({"key": 1, "title": "One"}, 1), (None, 0), ([], 0)],
+)
+async def test_service_advisories_single_object_and_null(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, value: Any, count: int
+) -> None:
+    """Review focus 4."""
+    advisory_api.service = value
+    assert len(await _client(hass).async_get_service_advisories()) == count
+
+
+async def test_service_advisories_bad_shape(hass: HomeAssistant, advisory_api: FakeAdvisoryApi) -> None:
+    advisory_api.service = [{"priority": 1}]
+    with pytest.raises(WinnipegTransitError, match="Unexpected service advisories response"):
+        await _client(hass).async_get_service_advisories()
+
+
+async def test_service_advisories_invalid_key(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi
+) -> None:
+    advisory_api.status, advisory_api.text = 500, "Invalid API Key"
+    with pytest.raises(InvalidApiKey):
+        await _client(hass).async_get_service_advisories()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({"key": 7, "title": "Snow", "message": "Reduced service today"}, ("7", "Snow", "Reduced service today")),
+        ({"message": "Reduced service today"}, ("0", "Reduced service today", "")),
+        ({"text": "Detours city-wide", "description": "Detours city-wide"}, ("0", "Detours city-wide", "")),
+    ],
+)
+async def test_system_messages_shapes(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi, raw: dict, expected: tuple
+) -> None:
+    """Unverified shape: parse whichever text field is present."""
+    advisory_api.system = [raw]
+    [message] = await _client(hass).async_get_system_messages()
+    assert message.kind == KIND_SYSTEM_MESSAGE
+    assert (message.key, message.title, message.body) == expected
+
+
+async def test_system_messages_empty_and_textless(
+    hass: HomeAssistant, advisory_api: FakeAdvisoryApi
+) -> None:
+    advisory_api.system = [{"key": 3}, {"key": 4, "message": "  "}]
+    assert await _client(hass).async_get_system_messages() == []
+    advisory_api.system = []
+    assert await _client(hass).async_get_system_messages() == []
+
+
+@pytest.mark.parametrize("payload", [{}, {"queryTime": "2026-12-15T10:52:40"}])
+async def test_missing_lists_are_empty(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, payload: dict
+) -> None:
+    """Final review Important 2: XML-derived JSON may omit an empty list entirely."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SERVICE_ADVISORIES_URL, json=payload)
+    aioclient_mock.get(SYSTEM_MESSAGES_URL, json=payload)
+    client = _client(hass)
+    assert await client.async_get_service_advisories() == []
+    assert await client.async_get_system_messages() == []

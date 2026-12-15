@@ -96,6 +96,9 @@
           "cancelled": "Cancelled",
           "no_service": "No service"
         }
+      },
+      "advisories": {
+        "name": "Advisories"
       }
     }
   }
