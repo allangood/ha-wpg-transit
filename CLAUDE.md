@@ -1,0 +1,44 @@
+# Winnipeg Transit — Home Assistant custom integration
+
+HACS integration `winnipeg_transit`. One config entry = one stop + one route. Each entry exposes:
+- **Next bus**: a timestamp sensor. It holds the first departure in the next 60 min, using the live estimate if there is one and the scheduled time otherwise.
+- **Status**: an enum sensor with `on_time`, `delayed`, `early`, `cancelled` or `no_service`.
+
+Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.py` or adding anything that calls the API, load the project skill **`winnipeg-transit-api`** (`.claude/skills/winnipeg-transit-api/`). It covers endpoints, response quirks and the patterns this code uses.
+
+## Layout
+| File | Responsibility |
+|---|---|
+| `custom_components/winnipeg_transit/api.py` | The only module that talks HTTP: client, exceptions, dataclasses, parsing |
+| `coordinator.py` | 60 s polling, time window, sorting, `departure_status()`, error → HA exception mapping |
+| `sensor.py` | Entities. They only render `coordinator.data` |
+| `config_flow.py` | API key + stop → route dropdown, plus reauth |
+| `const.py` | Constants, status values, windows |
+| `translations/en.json` | Every UI string (config flow, entity names, enum states) |
+| `brand/` | `icon.png` / `icon@2x.png`. Regenerate with `scripts/draw_icon.py` |
+| `tests/` | pytest + `pytest-homeassistant-custom-component`. HTTP is mocked with `aioclient_mock`, and `tests/fixtures/` holds real API captures |
+| `docs/superpowers/` | Original design spec and implementation plan |
+
+## Rules
+- **Never commit an API key.** Tests use `test-api-key`. Before every commit run `WPG_TRANSIT_KEY=<key> bash scripts/check-secrets.sh`. Never put the key in fixtures, logs, exception messages or docs.
+- **Test first.** Write the test and watch it fail before writing the code. New API shapes get a fixture captured from the real API, with the key removed.
+- Entities stay thin. Logic goes in `coordinator.py` (pure functions are easiest to test) and parsing goes in `api.py`.
+- Every new user-facing string goes in `translations/en.json`, and entities use `translation_key`.
+- Attributes that change every poll go in `_unrecorded_attributes`, so the recorder database doesn't grow.
+- Times are Winnipeg local time. Use `const.WINNIPEG_TZ` and never the host or HA timezone.
+
+## Commands
+```bash
+uv venv --python 3.14 .venv            # 3.14: HA for 3.13 needs gcc to build lru-dict
+uv pip install --python .venv -r requirements_test.txt
+.venv/bin/pytest -q                    # full suite
+.venv/bin/python scripts/draw_icon.py  # rebuild icons
+```
+
+## Releases
+SemVer. The `version` field in `custom_components/winnipeg_transit/manifest.json` is the source of truth.
+1. Bump `version` in a PR and merge it.
+2. Run `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
+3. `.github/workflows/release.yml` checks that the tag matches the manifest and publishes the GitHub release. HACS shows that release.
+
+CI (`validate.yml`) runs hassfest, HACS validation and pytest on every push and PR. Work on a branch and open a PR to `main`.
