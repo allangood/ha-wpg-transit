@@ -78,8 +78,8 @@ custom_components/winnipeg_transit/
   sensor.py          NextBusSensor, StatusSensor
   const.py           DOMAIN, defaults, status values, attribution
   manifest.json
-  strings.json, translations/en.json
-hacs.json
+  translations/en.json   (custom integrations ship translations directly)
+hacs.json                (minimum Home Assistant 2025.2.0)
 README.md
 tests/ (pytest-homeassistant-custom-component)
 .github/workflows/validate.yml  (hassfest + HACS action + pytest)
