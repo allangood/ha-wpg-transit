@@ -23,8 +23,11 @@ async def async_setup_entry(
     entry: WinnipegTransitConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coordinator = entry.runtime_data
-    async_add_entities([NextBusSensor(coordinator), StatusSensor(coordinator)])
+    for subentry_id, coordinator in entry.runtime_data.items():
+        async_add_entities(
+            [NextBusSensor(coordinator), StatusSensor(coordinator)],
+            config_subentry_id=subentry_id,
+        )
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -39,14 +42,14 @@ class WinnipegTransitEntity(CoordinatorEntity[WinnipegTransitCoordinator]):
 
     def __init__(self, coordinator: WinnipegTransitCoordinator, key: str) -> None:
         super().__init__(coordinator)
-        entry = coordinator.config_entry
+        subentry = coordinator.subentry
         self._attr_translation_key = key
-        self._attr_unique_id = f"{entry.unique_id}_{key}"
+        self._attr_unique_id = f"{subentry.unique_id}_{key}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, str(entry.unique_id))},
-            name=entry.title,
+            identifiers={(DOMAIN, str(subentry.unique_id))},
+            name=subentry.title,
             manufacturer="Winnipeg Transit",
-            model=entry.data[CONF_STOP_NAME],
+            model=subentry.data[CONF_STOP_NAME],
             entry_type=DeviceEntryType.SERVICE,
         )
 
@@ -65,11 +68,15 @@ class NextBusSensor(WinnipegTransitEntity, SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
+        if self.coordinator.data is None:
+            return None
         first = self.coordinator.data.first
         return first.effective if first else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        if self.coordinator.data is None:
+            return {}
         data = self.coordinator.data
         first = data.first
         return {
@@ -104,5 +111,7 @@ class StatusSensor(WinnipegTransitEntity, SensorEntity):
         super().__init__(coordinator, "status")
 
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | None:
+        if self.coordinator.data is None:
+            return None
         return departure_status(self.coordinator.data.first)

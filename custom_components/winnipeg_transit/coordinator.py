@@ -5,7 +5,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -31,7 +31,7 @@ _LOGGER = logging.getLogger(__name__)
 
 DELAY_THRESHOLD_SECONDS = 60
 
-type WinnipegTransitConfigEntry = ConfigEntry[WinnipegTransitCoordinator]
+type WinnipegTransitConfigEntry = ConfigEntry[dict[str, WinnipegTransitCoordinator]]
 
 
 @dataclass(frozen=True)
@@ -79,18 +79,20 @@ class WinnipegTransitCoordinator(DataUpdateCoordinator[ScheduleData]):
         self,
         hass: HomeAssistant,
         entry: WinnipegTransitConfigEntry,
+        subentry: ConfigSubentry,
         client: WinnipegTransitClient,
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
-            name=f"{DOMAIN} {entry.unique_id}",
+            name=f"{DOMAIN} {subentry.unique_id}",
             update_interval=UPDATE_INTERVAL,
         )
         self.client = client
-        self._stop_number: int = entry.data[CONF_STOP_NUMBER]
-        self._route_key: str = entry.data[CONF_ROUTE_KEY]
+        self.subentry = subentry
+        self._stop_number: int = subentry.data[CONF_STOP_NUMBER]
+        self._route_key: str = subentry.data[CONF_ROUTE_KEY]
 
     async def _async_update_data(self) -> ScheduleData:
         now = dt_util.now(WINNIPEG_TZ)

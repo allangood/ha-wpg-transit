@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ATTRIBUTION, STATE_UNAVAILABLE, STATE_UNKNOWN
@@ -12,7 +13,14 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from .conftest import NOW, SCHEDULE_URL, load_fixture, schedule_payload, scheduled_stop
+from .conftest import (
+    NOW,
+    SCHEDULE_URL,
+    load_fixture,
+    schedule_payload,
+    scheduled_stop,
+    stop_subentry,
+)
 
 NEXT_BUS = "sensor.stop_10641_blue_next_bus"
 STATUS = "sensor.stop_10641_blue_status"
@@ -73,6 +81,9 @@ async def test_sensors_from_live_fixture(
     assert device.name == "Stop 10641 – BLUE"
     assert device.manufacturer == "Winnipeg Transit"
     assert device.model == "Southbound Main at Broadway (Union Station)"
+    subentry_id = next(iter(mock_entry.subentries))
+    assert device.config_entry_id == mock_entry.entry_id
+    assert device.config_subentry_id == subentry_id
 
 
 async def test_next_bus_state_is_estimated_time(
@@ -167,14 +178,116 @@ async def test_unavailable_when_api_fails(
     assert hass.states.get(STATUS).state == STATE_UNAVAILABLE
 
 
-async def test_setup_retry_when_api_down(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_entry: MockConfigEntry
+async def test_api_down_at_startup_loads_unavailable_then_recovers(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
 ) -> None:
+    """Review focus 2: the entry loads, sensors are unavailable, and the next poll recovers."""
+    freezer.move_to(NOW)
     aioclient_mock.get(SCHEDULE_URL, status=503, text="")
-    mock_entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(mock_entry.entry_id)
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(NEXT_BUS).state == STATE_UNAVAILABLE
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    freezer.tick(timedelta(seconds=61))
+    async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert mock_entry.state is ConfigEntryState.SETUP_RETRY
+    assert hass.states.get(STATUS).state == "delayed"
+
+
+async def test_two_stops_create_four_sensors(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    entry = MockConfigEntry(
+        domain="winnipeg_transit",
+        title="Winnipeg Transit",
+        version=2,
+        data={"api_key": "test-api-key"},
+        subentries_data=[stop_subentry(route="BLUE"), stop_subentry(route="FX2")],
+    )
+    await _setup(hass, entry)
+    for entity_id in (
+        NEXT_BUS,
+        STATUS,
+        "sensor.stop_10641_fx2_next_bus",
+        "sensor.stop_10641_fx2_status",
+    ):
+        assert hass.states.get(entity_id) is not None, entity_id
+    routes = sorted(url.query["route"] for _, url, _, _ in aioclient_mock.mock_calls)
+    assert routes == ["BLUE", "FX2"]
+
+
+async def test_one_broken_stop_does_not_affect_others(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Review focus 1."""
+    freezer.move_to(NOW)
+    gone_url = "https://api.winnipegtransit.com/v4/stops/99999/schedule.json"
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    aioclient_mock.get(gone_url, status=500, text="Stop Schedule Not Found")
+    entry = MockConfigEntry(
+        domain="winnipeg_transit",
+        title="Winnipeg Transit",
+        version=2,
+        data={"api_key": "test-api-key"},
+        subentries_data=[stop_subentry(), stop_subentry(stop=99999)],
+    )
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(STATUS).state == "delayed"
+    assert hass.states.get("sensor.stop_99999_blue_status").state == STATE_UNAVAILABLE
+
+
+async def test_removing_a_stop_removes_its_entities(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Review focus 4."""
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    subentry_id = next(iter(mock_entry.subentries))
+
+    assert hass.config_entries.async_remove_subentry(mock_entry, subentry_id)
+    await hass.async_block_till_done()
+
+    assert er.async_get(hass).async_get(NEXT_BUS) is None
+    assert hass.states.get(NEXT_BUS) is None
+    assert (
+        dr.async_get(hass).async_get_device_by_identifier(
+            ("winnipeg_transit", "10641_BLUE"), mock_entry.entry_id
+        )
+        is None
+    )
+    assert mock_entry.state is ConfigEntryState.LOADED
+
+
+async def test_version_1_entry_refuses_to_load(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    old = MockConfigEntry(
+        domain="winnipeg_transit",
+        title="Stop 10641 – BLUE",
+        version=1,
+        data={"api_key": "test-api-key", "stop_number": 10641},
+    )
+    old.add_to_hass(hass)
+    await hass.config_entries.async_setup(old.entry_id)
+    await hass.async_block_till_done()
+    assert old.state is ConfigEntryState.MIGRATION_ERROR
+    assert "Remove the integration and add it again" in caplog.text
 
 
 async def test_unload(

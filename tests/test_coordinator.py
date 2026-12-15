@@ -114,8 +114,9 @@ def test_build_schedule_live_fixture_order() -> None:
 
 async def _coordinator(hass: HomeAssistant, entry: MockConfigEntry) -> WinnipegTransitCoordinator:
     entry.add_to_hass(hass)
+    subentry = next(iter(entry.subentries.values()))
     client = WinnipegTransitClient(async_get_clientsession(hass), API_KEY)
-    return WinnipegTransitCoordinator(hass, entry, client)
+    return WinnipegTransitCoordinator(hass, entry, subentry, client)
 
 
 async def test_coordinator_update(

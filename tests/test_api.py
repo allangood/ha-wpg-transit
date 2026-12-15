@@ -24,6 +24,7 @@ from .conftest import (
     ROUTES_URL,
     SCHEDULE_URL,
     STOP_NAME,
+    STATUS_URL,
     STOP_URL,
     WPG,
     load_fixture,
@@ -183,3 +184,32 @@ async def test_unexpected_json_shape(
     aioclient_mock.get(STOP_URL, json={"something": "else"})
     with pytest.raises(WinnipegTransitError):
         await _client(hass).async_get_stop(10641)
+
+
+async def test_validate_key_ok(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(
+        STATUS_URL,
+        json={"status": {"name": "schedule", "value": "regular"}, "queryTime": "2026-12-15T08:14:00"},
+    )
+    await _client(hass).async_validate_key()
+    _, url, _, _ = aioclient_mock.mock_calls[0]
+    assert url.query["api-key"] == API_KEY
+
+
+@pytest.mark.parametrize(
+    ("mock_kwargs", "exception"),
+    [
+        ({"status": 500, "text": "Invalid API Key"}, InvalidApiKey),
+        ({"status": 503, "text": ""}, WinnipegTransitError),
+        ({"exc": TimeoutError()}, WinnipegTransitError),
+    ],
+)
+async def test_validate_key_errors(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_kwargs: dict,
+    exception: type[Exception],
+) -> None:
+    aioclient_mock.get(STATUS_URL, **mock_kwargs)
+    with pytest.raises(exception):
+        await _client(hass).async_validate_key()

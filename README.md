@@ -18,9 +18,12 @@ Data refreshes every 60 seconds.
 
 1. Get a free API key: sign up at https://api.winnipegtransit.com/home/users/new.
 2. In HACS → ⋮ → **Custom repositories**, add `https://github.com/allangood/ha-wpg-transit` with category **Integration**, then install **Winnipeg Transit** and restart Home Assistant.
-3. Settings → Devices & services → **Add integration** → **Winnipeg Transit**. Enter the API key and the stop number (shown on the stop sign or at winnipegtransit.com), then pick a route.
+3. Settings → Devices & services → **Add integration** → **Winnipeg Transit**. Enter the API key, then the first stop number (shown on the stop sign or at winnipegtransit.com) and pick a route.
+4. To add more stops, open the integration and click **Add stop**. It asks only for the stop and the route, and every stop shares the one API key. If the key is ever rejected, re-authenticate once and every stop picks up the new key.
 
-Add the integration again for each extra stop or route.
+## Upgrading from 0.2.x
+
+0.3.0 stores the API key once and each stop as a sub-entry, and it can't convert old entries. After updating, delete the old Winnipeg Transit entries and add the integration again. The sensors come back with the same entity IDs, so automations and dashboards keep working.
 
 ## Example: notify when the bus is late
 

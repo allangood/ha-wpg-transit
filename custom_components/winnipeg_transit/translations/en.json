@@ -3,9 +3,15 @@
     "step": {
       "user": {
         "title": "Winnipeg Transit",
-        "description": "Enter your Winnipeg Transit Open Data API key and the stop number. Get a free key at {signup_url}.",
+        "description": "Enter your Winnipeg Transit Open Data API key. Get a free key at {signup_url}.",
         "data": {
-          "api_key": "API key",
+          "api_key": "API key"
+        }
+      },
+      "stop": {
+        "title": "First stop",
+        "description": "Enter the stop number shown on the bus stop sign. You can add more stops later with \"Add stop\".",
+        "data": {
           "stop_number": "Stop number"
         }
       },
@@ -18,7 +24,7 @@
       },
       "reauth_confirm": {
         "title": "Re-enter API key",
-        "description": "Winnipeg Transit rejected the API key for stop {stop_number}. Enter a new key.",
+        "description": "Winnipeg Transit rejected the API key. Enter a new key; it is used for every stop.",
         "data": {
           "api_key": "API key"
         }
@@ -30,9 +36,42 @@
       "cannot_connect": "Could not connect to the Winnipeg Transit API"
     },
     "abort": {
-      "already_configured": "This stop and route are already configured",
+      "single_instance_allowed": "Winnipeg Transit is already set up. Use \"Add stop\" on the integration page to add more stops.",
       "no_routes": "No routes serve this stop",
       "reauth_successful": "API key updated"
+    }
+  },
+  "config_subentries": {
+    "stop": {
+      "initiate_flow": {
+        "user": "Add stop"
+      },
+      "entry_type": "Stop",
+      "step": {
+        "user": {
+          "title": "Add a stop",
+          "description": "Enter the stop number shown on the bus stop sign.",
+          "data": {
+            "stop_number": "Stop number"
+          }
+        },
+        "route": {
+          "title": "Choose a route",
+          "description": "Routes that serve stop {stop_number} ({stop_name}).",
+          "data": {
+            "route_key": "Route"
+          }
+        }
+      },
+      "error": {
+        "invalid_api_key": "The API key was rejected. Re-authenticate the integration first.",
+        "stop_not_found": "Stop not found",
+        "cannot_connect": "Could not connect to the Winnipeg Transit API"
+      },
+      "abort": {
+        "already_configured": "This stop and route are already added",
+        "no_routes": "No routes serve this stop"
+      }
     }
   },
   "entity": {
