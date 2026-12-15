@@ -204,3 +204,35 @@ async def test_revoked_key_starts_reauth(
     assert len(flows) == 1
     assert flows[0]["context"]["source"] == "reauth"
     assert flows[0]["step_id"] == "reauth_confirm"
+
+
+async def test_pasted_key_is_stripped(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_setup_entry: None
+) -> None:
+    _mock_happy_api(aioclient_mock)
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: f"  {API_KEY}\n", CONF_STOP_NUMBER: 10641}
+    )
+    _, url, _, _ = aioclient_mock.mock_calls[0]
+    assert url.query["api-key"] == API_KEY
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_ROUTE_KEY: "BLUE"}
+    )
+    assert result["data"][CONF_API_KEY] == API_KEY
+
+
+async def test_reauth_pasted_key_is_stripped(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    mock_setup_entry: None,
+) -> None:
+    mock_entry.add_to_hass(hass)
+    aioclient_mock.get(STOP_URL, json=load_fixture("stop.json"))
+    result = await mock_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_KEY: " new-test-key "}
+    )
+    assert result["reason"] == "reauth_successful"
+    assert mock_entry.data[CONF_API_KEY] == "new-test-key"

@@ -49,7 +49,8 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            client = self._client(user_input[CONF_API_KEY])
+            api_key = user_input[CONF_API_KEY].strip()
+            client = self._client(api_key)
             try:
                 stop = await client.async_get_stop(user_input[CONF_STOP_NUMBER])
                 routes = await client.async_get_routes(stop.number)
@@ -62,7 +63,7 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 if not routes:
                     return self.async_abort(reason="no_routes")
-                self._api_key = user_input[CONF_API_KEY]
+                self._api_key = api_key
                 self._stop = stop
                 self._routes = routes
                 return await self.async_step_route()
@@ -123,8 +124,9 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
+            api_key = user_input[CONF_API_KEY].strip()
             try:
-                await self._client(user_input[CONF_API_KEY]).async_get_stop(
+                await self._client(api_key).async_get_stop(
                     entry.data[CONF_STOP_NUMBER]
                 )
             except InvalidApiKey:
@@ -135,7 +137,7 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
             else:
                 return self.async_update_reload_and_abort(
-                    entry, data_updates={CONF_API_KEY: user_input[CONF_API_KEY]}
+                    entry, data_updates={CONF_API_KEY: api_key}
                 )
 
         return self.async_show_form(

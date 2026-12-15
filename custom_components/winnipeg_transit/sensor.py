@@ -55,6 +55,10 @@ class NextBusSensor(WinnipegTransitEntity, SensorEntity):
     """When the first bus in the next hour leaves (live estimate when available)."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
+    # These change every poll; keep them out of the recorder database.
+    _unrecorded_attributes = frozenset(
+        {"upcoming", "next_running", "estimated", "delay_minutes", "bus_id"}
+    )
 
     def __init__(self, coordinator: WinnipegTransitCoordinator) -> None:
         super().__init__(coordinator, "next_bus")

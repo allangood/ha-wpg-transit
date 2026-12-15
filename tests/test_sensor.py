@@ -189,3 +189,22 @@ async def test_unload(
     assert await hass.config_entries.async_unload(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_bulky_attributes_not_recorded(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """The per-minute schedule list must not be written to the recorder database."""
+    from custom_components.winnipeg_transit.sensor import NextBusSensor
+
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    entity = hass.data["entity_components"]["sensor"].get_entity(NEXT_BUS)
+    assert isinstance(entity, NextBusSensor)
+    assert {"upcoming", "next_running", "estimated", "delay_minutes", "bus_id"} <= (
+        entity._state_info["unrecorded_attributes"]
+    )
