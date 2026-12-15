@@ -1,5 +1,6 @@
 {
   "name": "Winnipeg Transit",
   "homeassistant": "2025.3.0",
-  "render_readme": true
+  "render_readme": true,
+  "country": "CA"
 }
