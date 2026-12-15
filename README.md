@@ -48,3 +48,7 @@ Never commit an API key. Tests use a dummy key and mocked HTTP. Before committin
 
 Data provided by permission of Winnipeg Transit, a department of The City of Winnipeg.
 This project is not affiliated with or endorsed by Winnipeg Transit or The City of Winnipeg.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
