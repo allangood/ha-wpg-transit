@@ -212,9 +212,13 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
             except WinnipegTransitError:
                 errors["base"] = "cannot_connect"
             else:
-                return self.async_update_reload_and_abort(
-                    self._get_reauth_entry(), data_updates={CONF_API_KEY: api_key}
+                # Update only; the entry's update listener does the single reload.
+                # (async_update_reload_and_abort would reload a second time.)
+                entry = self._get_reauth_entry()
+                self.hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, CONF_API_KEY: api_key}
                 )
+                return self.async_abort(reason="reauth_successful")
         return self.async_show_form(
             step_id="reauth_confirm", data_schema=KEY_SCHEMA, errors=errors
         )
