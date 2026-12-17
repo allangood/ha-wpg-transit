@@ -38,11 +38,11 @@ description: Use when writing or changing code that calls the Winnipeg Transit O
 | anything else, timeout, bad JSON | — | `WinnipegTransitError` → `UpdateFailed` |
 
 ## Adding an endpoint or sensor (the pattern)
-1. **Capture a real response** with the key from an env var: `curl -s "https://api.winnipegtransit.com/v4/<path>.json?api-key=$WPG_TRANSIT_KEY&json-camel-case=true"`. Save it in `tests/fixtures/`, then `grep -F "$WPG_TRANSIT_KEY"` the file to confirm the key isn't in it.
+1. **Capture a real response** with the key from an env var: `curl -s "https://api.winnipegtransit.com/v4/<path>.json?api-key=$WPG_TRANSIT_KEY&json-camel-case=true"`. Save it in `tests/fixtures/`, then `grep -F "$WPG_TRANSIT_KEY"` the file to confirm the key isn't in it. Claude's Bash calls don't inherit an `export` the user typed, so set the variable inside the same command.
 2. **Test first** in `tests/test_api.py` with `aioclient_mock.get(URL, json=load_fixture(...))`. Cover the object-instead-of-list case and the error bodies.
 3. **api.py**: add a frozen dataclass and an `async_get_<thing>()` that goes through `self._get(path, params)`. Wrap `KeyError/TypeError/ValueError` as `WinnipegTransitError(...) from None`.
 4. **Coordinator**: put new data on `ScheduleData` (or, if the cadence differs, a coordinator on the entry like `AdvisoryCoordinator`, stored on `WinnipegTransitData`). Pure functions go in `coordinator.py`.
-5. **Entity**: entities belong to a stop subentry. Subclass `WinnipegTransitEntity(coordinator, "<translation_key>")`; its unique id and device come from `coordinator.subentry`. Add it in `sensor.async_setup_entry` inside the per-subentry `async_add_entities(..., config_subentry_id=subentry_id)` call. Add the name and states to `translations/en.json`. Put attributes that change every poll in `_unrecorded_attributes`. Data shared by all stops (advisories, statuses) belongs on the entry, not on a subentry.
+5. **Entity**: entities belong to a stop subentry. Subclass `WinnipegTransitEntity(coordinator, "<translation_key>")`; its unique id and device come from `coordinator.subentry`. Add it in `sensor.async_setup_entry` inside the per-subentry `async_add_entities(..., config_subentry_id=subentry_id)` call. Add the name and states to `translations/en.json`. Put attributes that change every poll in `_unrecorded_attributes`. Data shared by all stops (advisories, statuses) belongs on the entry, not on a subentry: such an entity subclasses `CoordinatorEntity` of the entry coordinator and takes the subentry for its unique id and device (see `AdvisoriesSensor`). New subentry fields are optional: old stops don't have them, so read them with `.get()`.
 6. Before committing, run `WPG_TRANSIT_KEY=… bash scripts/check-secrets.sh`.
 
 ## Common mistakes
@@ -52,3 +52,5 @@ description: Use when writing or changing code that calls the Winnipeg Transit O
 - Putting the request URL or the aiohttp error text in an exception or log line. The URL contains the key.
 - Using the `route` param with the display label ("FX2 Main - St. Mary's") instead of the route **key** (`FX2`).
 - Expecting `destinations?variant=…`: it doesn't exist. Use `variants/{key}/destinations`.
+- Passing `variant=` to the stop schedule: it is silently ignored. Filter on `Departure.variant_key`.
+- Building the destination list from `routes?stop=`: its `variants` have no names and include both directions. Use `variants?stop=`.

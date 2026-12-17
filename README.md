@@ -8,7 +8,8 @@ Next-bus sensors for a Winnipeg Transit stop, using the official
 [![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=allangood&repository=ha-wpg-transit&category=integration)
 [![Open your Home Assistant instance and start setting up the Winnipeg Transit integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=winnipeg_transit)
 
-For one stop and one route you get:
+For one stop and one route you get the entities below. For a destination stop, `<route>` becomes the route
+and destination, e.g. `blue_st_norbert`.
 
 | Entity | What it shows |
 |---|---|
@@ -21,6 +22,9 @@ pick the route you can follow every bus on it (`BLUE`) or only the buses going t
 (`BLUE → St. Norbert`). A destination stop gets its own entities, such as
 `sensor.stop_10641_blue_st_norbert_next_bus`, and you can add both kinds for the same stop.
 Advisories still match on the route and stop number.
+
+Destinations come from Winnipeg Transit's schedule periods (the current one runs until April 11, 2027).
+If a new period renames a destination, its stop shows `no_service` all the time: remove it and add it again.
 
 Bus times refresh every 60 seconds; advisories every 10 minutes (one fetch shared by all stops).
 
@@ -111,8 +115,8 @@ Versions follow [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`).
 2. Tag the merge commit and push the tag:
    ```bash
    git checkout main && git pull
-   git tag -a v0.2.0 -m v0.2.0
-   git push origin v0.2.0
+   git tag -a vX.Y.Z -m vX.Y.Z
+   git push origin vX.Y.Z
    ```
 3. The **Release** workflow checks that the tag matches `manifest.json` and publishes a
    GitHub release with generated notes. HACS shows that release as the installed version.
