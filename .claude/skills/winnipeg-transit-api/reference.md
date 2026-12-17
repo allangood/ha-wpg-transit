@@ -64,7 +64,7 @@ Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`). `Variant.route_key` t
 
 - `variants?stop=` is what the route dropdown uses (`async_get_variants`, captured 2026-12-16 as `tests/fixtures/variants.json`). It can list variants whose route is not in `routes?stop=` (`W301-0`, `W311-0`, nameless); the flow drops those.
 - The stop schedule **ignores** `variant=` (checked live 2026-12-16: both BLUE variants came back). Request `route=` and filter on `Departure.variant_key` (`build_schedule(variant_key=…)`).
-- Schedule `variant` objects also carry `effectiveFrom`/`effectiveTo` (the schedule period).
+- Schedule `variant` objects also carry `effectiveFrom`/`effectiveTo` (the schedule period; on 2026-12-16 it was 2026-12-13 to 2027-04-11). Whether variant keys survive a period change is **unverified**: re-probe `variants?stop=10641` after 2027-04-11. If keys change, saved destination stops go to `no_service`.
 
 ## Trips
 `trips/{tripKey}` ✔ live. `tripKey` comes from a scheduled stop.
