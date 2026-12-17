@@ -60,7 +60,11 @@ Use the route **key** in the `route=` filters. `Route.label` in api.py strips th
 | `variants/{key}/destinations` | ✔ live | `{"destinations":[{"key":36,"name":"Polo Park Hub"},{"key":93,"name":"U. of Manitoba"}]}`. The docs say `effective-on` is needed to choose the period. |
 | `destinations?variant=` | ✔ live | **does not exist**: 500 `Invalid web service URL.` |
 
-Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`).
+Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`). `Variant.route_key` takes the part before the first `-`.
+
+- `variants?stop=` is what the route dropdown uses (`async_get_variants`, captured 2026-12-16 as `tests/fixtures/variants.json`). It can list variants whose route is not in `routes?stop=` (`W301-0`, `W311-0`, nameless); the flow drops those.
+- The stop schedule **ignores** `variant=` (checked live 2026-12-16: both BLUE variants came back). Request `route=` and filter on `Departure.variant_key` (`build_schedule(variant_key=…)`).
+- Schedule `variant` objects also carry `effectiveFrom`/`effectiveTo` (the schedule period).
 
 ## Trips
 `trips/{tripKey}` ✔ live. `tripKey` comes from a scheduled stop.

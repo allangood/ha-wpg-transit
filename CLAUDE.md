@@ -1,6 +1,6 @@
 # Winnipeg Transit — Home Assistant custom integration
 
-HACS integration `winnipeg_transit`. One config entry (single instance, VERSION 2) holds the API key. Each stop + route is a config **subentry** of type `stop`, added with "Add stop". Each stop exposes:
+HACS integration `winnipeg_transit`. One config entry (single instance, VERSION 2) holds the API key. Each stop + route (or one route variant, i.e. destination: `variant_key` in the subentry data) is a config **subentry** of type `stop`, added with "Add stop". Each stop exposes:
 - **Next bus**: a timestamp sensor. It holds the first departure in the next 60 min, using the live estimate if there is one and the scheduled time otherwise.
 - **Status**: an enum sensor with `on_time`, `delayed`, `early`, `cancelled` or `no_service`.
 - **Advisories**: a count sensor of service advisories that name the route key or stop number in their text, plus every system message. Attribute `advisories` holds the items.

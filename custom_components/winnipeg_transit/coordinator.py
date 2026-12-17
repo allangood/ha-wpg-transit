@@ -24,6 +24,7 @@ from .const import (
     ADVISORY_UPDATE_INTERVAL,
     CONF_ROUTE_KEY,
     CONF_STOP_NUMBER,
+    CONF_VARIANT_KEY,
     DOMAIN,
     LOOKAHEAD,
     LOOKBACK,
@@ -66,12 +67,22 @@ def departure_status(departure: Departure | None) -> str:
 
 
 def build_schedule(
-    departures: list[Departure], now: datetime, lookahead: timedelta = LOOKAHEAD
+    departures: list[Departure],
+    now: datetime,
+    lookahead: timedelta = LOOKAHEAD,
+    variant_key: str | None = None,
 ) -> ScheduleData:
-    """Keep departures leaving between now and now + lookahead, ordered by effective time."""
+    """Keep departures leaving between now and now + lookahead, ordered by effective time.
+
+    With a variant_key, keep only that variant (the API cannot filter by variant).
+    """
     end = now + lookahead
     upcoming = sorted(
-        (d for d in departures if now <= d.effective <= end),
+        (
+            d
+            for d in departures
+            if now <= d.effective <= end and variant_key in (None, d.variant_key)
+        ),
         key=lambda d: (d.effective, d.scheduled),
     )
     first = upcoming[0] if upcoming else None
@@ -171,6 +182,8 @@ class WinnipegTransitCoordinator(DataUpdateCoordinator[ScheduleData]):
         self.subentry = subentry
         self._stop_number: int = subentry.data[CONF_STOP_NUMBER]
         self._route_key: str = subentry.data[CONF_ROUTE_KEY]
+        # Missing for "any destination" subentries (and every subentry before 0.6.0).
+        self._variant_key: str | None = subentry.data.get(CONF_VARIANT_KEY)
 
     async def _async_update_data(self) -> ScheduleData:
         now = dt_util.now(WINNIPEG_TZ)
@@ -182,7 +195,7 @@ class WinnipegTransitCoordinator(DataUpdateCoordinator[ScheduleData]):
             raise ConfigEntryAuthFailed("Winnipeg Transit rejected the API key") from err
         except WinnipegTransitError as err:
             raise UpdateFailed(str(err)) from err
-        return build_schedule(departures, now)
+        return build_schedule(departures, now, variant_key=self._variant_key)
 
 
 class AdvisoryCoordinator(DataUpdateCoordinator[list[Advisory]]):

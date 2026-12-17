@@ -6,6 +6,7 @@ of type "stop", added from the integration page with "Add stop".
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import voluptuous as vol
@@ -35,6 +36,7 @@ from .api import (
     Route,
     Stop,
     StopNotFound,
+    Variant,
     WinnipegTransitClient,
     WinnipegTransitError,
 )
@@ -43,6 +45,8 @@ from .const import (
     CONF_ROUTE_NUMBER,
     CONF_STOP_NAME,
     CONF_STOP_NUMBER,
+    CONF_VARIANT_KEY,
+    CONF_VARIANT_NAME,
     DOMAIN,
     SUBENTRY_TYPE_STOP,
 )
@@ -72,24 +76,57 @@ async def _validate_key(hass: HomeAssistant, api_key: str) -> dict[str, str]:
     return {}
 
 
+@dataclass(frozen=True)
+class RouteChoice:
+    """One dropdown option: a whole route (variant None) or one of its destinations."""
+
+    route: Route
+    variant: Variant | None
+
+    @property
+    def label(self) -> str:
+        if self.variant is None:
+            return self.route.label
+        return f"{self.route.number} → {self.variant.name or self.variant.key}"
+
+
+def _route_choices(routes: list[Route], variants: list[Variant]) -> dict[str, RouteChoice]:
+    """Each route ("any destination"), then its variants by name; keyed by option value.
+
+    Variants of a route that does not serve the stop are dropped.
+    """
+    by_route: dict[str, list[Variant]] = {}
+    for variant in variants:
+        by_route.setdefault(variant.route_key, []).append(variant)
+    choices: dict[str, RouteChoice] = {}
+    for route in routes:
+        choices[route.key] = RouteChoice(route, None)
+        for variant in sorted(
+            by_route.get(route.key, []), key=lambda v: (v.name or v.key).casefold()
+        ):
+            choices.setdefault(variant.key, RouteChoice(route, variant))
+    return choices
+
+
 async def _lookup_stop(
     client: WinnipegTransitClient, stop_number: int
-) -> tuple[Stop | None, list[Route], dict[str, str]]:
-    """Fetch a stop and its routes; return (stop, routes, errors)."""
+) -> tuple[Stop | None, dict[str, RouteChoice], dict[str, str]]:
+    """Fetch a stop, its routes and their variants; return (stop, choices, errors)."""
     try:
         stop = await client.async_get_stop(stop_number)
         routes = await client.async_get_routes(stop.number)
+        variants = await client.async_get_variants(stop.number) if routes else []
     except InvalidApiKey:
-        return None, [], {"base": "invalid_api_key"}
+        return None, {}, {"base": "invalid_api_key"}
     except StopNotFound:
-        return None, [], {CONF_STOP_NUMBER: "stop_not_found"}
+        return None, {}, {CONF_STOP_NUMBER: "stop_not_found"}
     except WinnipegTransitError:
-        return None, [], {"base": "cannot_connect"}
-    return stop, routes, {}
+        return None, {}, {"base": "cannot_connect"}
+    return stop, _route_choices(routes, variants), {}
 
 
-def _route_schema(routes: list[Route]) -> vol.Schema:
-    options = [SelectOptionDict(value=r.key, label=r.label) for r in routes]
+def _route_schema(choices: dict[str, RouteChoice]) -> vol.Schema:
+    options = [SelectOptionDict(value=value, label=c.label) for value, c in choices.items()]
     return vol.Schema(
         {
             vol.Required(CONF_ROUTE_KEY): SelectSelector(
@@ -103,25 +140,27 @@ def _stop_placeholders(stop: Stop) -> dict[str, str]:
     return {"stop_number": str(stop.number), "stop_name": stop.name}
 
 
-def _find_route(routes: list[Route], key: str) -> Route:
-    return next(r for r in routes if r.key == key)
+def _subentry_unique_id(stop: Stop, choice: RouteChoice) -> str:
+    """'10641_BLUE' for any destination (as before 0.6.0), '10641_BLUE-1-S' for one."""
+    key = choice.variant.key if choice.variant else choice.route.key
+    return f"{stop.number}_{key}"
 
 
-def _subentry_unique_id(stop: Stop, route: Route) -> str:
-    return f"{stop.number}_{route.key}"
+def _subentry_title(stop: Stop, choice: RouteChoice) -> str:
+    return f"Stop {stop.number} – {choice.label if choice.variant else choice.route.number}"
 
 
-def _subentry_title(stop: Stop, route: Route) -> str:
-    return f"Stop {stop.number} – {route.number}"
-
-
-def _subentry_data(stop: Stop, route: Route) -> dict[str, Any]:
-    return {
+def _subentry_data(stop: Stop, choice: RouteChoice) -> dict[str, Any]:
+    data: dict[str, Any] = {
         CONF_STOP_NUMBER: stop.number,
         CONF_STOP_NAME: stop.name,
-        CONF_ROUTE_KEY: route.key,
-        CONF_ROUTE_NUMBER: route.number,
+        CONF_ROUTE_KEY: choice.route.key,
+        CONF_ROUTE_NUMBER: choice.route.number,
     }
+    if choice.variant is not None:
+        data[CONF_VARIANT_KEY] = choice.variant.key
+        data[CONF_VARIANT_NAME] = choice.variant.name or choice.variant.key
+    return data
 
 
 class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -132,7 +171,7 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._api_key = ""
         self._stop: Stop | None = None
-        self._routes: list[Route] = []
+        self._choices: dict[str, RouteChoice] = {}
 
     @classmethod
     @callback
@@ -163,13 +202,13 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            stop, routes, errors = await _lookup_stop(
+            stop, choices, errors = await _lookup_stop(
                 _client(self.hass, self._api_key), user_input[CONF_STOP_NUMBER]
             )
             if stop is not None:
-                if not routes:
+                if not choices:
                     return self.async_abort(reason="no_routes")
-                self._stop, self._routes = stop, routes
+                self._stop, self._choices = stop, choices
                 return await self.async_step_route()
         return self.async_show_form(
             step_id="stop",
@@ -183,22 +222,22 @@ class WinnipegTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._stop is not None
         stop = self._stop
         if user_input is not None:
-            route = _find_route(self._routes, user_input[CONF_ROUTE_KEY])
+            choice = self._choices[user_input[CONF_ROUTE_KEY]]
             return self.async_create_entry(
                 title=ENTRY_TITLE,
                 data={CONF_API_KEY: self._api_key},
                 subentries=[
                     ConfigSubentryData(
                         subentry_type=SUBENTRY_TYPE_STOP,
-                        title=_subentry_title(stop, route),
-                        unique_id=_subentry_unique_id(stop, route),
-                        data=_subentry_data(stop, route),
+                        title=_subentry_title(stop, choice),
+                        unique_id=_subentry_unique_id(stop, choice),
+                        data=_subentry_data(stop, choice),
                     )
                 ],
             )
         return self.async_show_form(
             step_id="route",
-            data_schema=_route_schema(self._routes),
+            data_schema=_route_schema(self._choices),
             description_placeholders=_stop_placeholders(stop),
         )
 
@@ -248,7 +287,7 @@ class StopSubentryFlow(ConfigSubentryFlow):
 
     def __init__(self) -> None:
         self._stop: Stop | None = None
-        self._routes: list[Route] = []
+        self._choices: dict[str, RouteChoice] = {}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -256,13 +295,13 @@ class StopSubentryFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             api_key = self._get_entry().data[CONF_API_KEY]
-            stop, routes, errors = await _lookup_stop(
+            stop, choices, errors = await _lookup_stop(
                 _client(self.hass, api_key), user_input[CONF_STOP_NUMBER]
             )
             if stop is not None:
-                if not routes:
+                if not choices:
                     return self.async_abort(reason="no_routes")
-                self._stop, self._routes = stop, routes
+                self._stop, self._choices = stop, choices
                 return await self.async_step_route()
         return self.async_show_form(
             step_id="user",
@@ -276,17 +315,17 @@ class StopSubentryFlow(ConfigSubentryFlow):
         assert self._stop is not None
         stop = self._stop
         if user_input is not None:
-            route = _find_route(self._routes, user_input[CONF_ROUTE_KEY])
-            unique_id = _subentry_unique_id(stop, route)
+            choice = self._choices[user_input[CONF_ROUTE_KEY]]
+            unique_id = _subentry_unique_id(stop, choice)
             if any(s.unique_id == unique_id for s in self._get_entry().subentries.values()):
                 return self.async_abort(reason="already_configured")
             return self.async_create_entry(
-                title=_subentry_title(stop, route),
-                data=_subentry_data(stop, route),
+                title=_subentry_title(stop, choice),
+                data=_subentry_data(stop, choice),
                 unique_id=unique_id,
             )
         return self.async_show_form(
             step_id="route",
-            data_schema=_route_schema(self._routes),
+            data_schema=_route_schema(self._choices),
             description_placeholders=_stop_placeholders(stop),
         )

@@ -17,7 +17,7 @@
       },
       "route": {
         "title": "Choose a route",
-        "description": "Routes that serve stop {stop_number} ({stop_name}).",
+        "description": "Routes that serve stop {stop_number} ({stop_name}). Pick a route on its own to follow every bus on it, or a route with an arrow (BLUE → St. Norbert) to follow only buses going to that destination.",
         "data": {
           "route_key": "Route"
         }
@@ -65,7 +65,7 @@
         },
         "route": {
           "title": "Choose a route",
-          "description": "Routes that serve stop {stop_number} ({stop_name}).",
+          "description": "Routes that serve stop {stop_number} ({stop_name}). Pick a route on its own to follow every bus on it, or a route with an arrow (BLUE → St. Norbert) to follow only buses going to that destination.",
           "data": {
             "route_key": "Route"
           }
@@ -77,7 +77,7 @@
         "cannot_connect": "Could not connect to the Winnipeg Transit API"
       },
       "abort": {
-        "already_configured": "This stop and route are already added",
+        "already_configured": "This stop and route (or destination) are already added",
         "no_routes": "No routes serve this stop"
       }
     }

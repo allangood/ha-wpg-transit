@@ -1,0 +1,47 @@
+{
+  "variants": [
+    {
+      "key": "FX3-1-L",
+      "name": "Grant at Laxdal"
+    },
+    {
+      "key": "FX3-1-D",
+      "name": "Downtown"
+    },
+    {
+      "key": "W311-0"
+    },
+    {
+      "key": "D15-0-S",
+      "name": "Sage Creek"
+    },
+    {
+      "key": "FX2-1-V",
+      "name": "St. Vital Centre"
+    },
+    {
+      "key": "BLUE-1-U",
+      "name": "University of Manitoba"
+    },
+    {
+      "key": "BLUE-1-S",
+      "name": "St. Norbert"
+    },
+    {
+      "key": "D14-0-R",
+      "name": "Redonda & Pandora"
+    },
+    {
+      "key": "D15-0-D",
+      "name": "Downtown"
+    },
+    {
+      "key": "FX3-1-S",
+      "name": "Sturgeon & Murray Park"
+    },
+    {
+      "key": "W301-0"
+    }
+  ],
+  "queryTime": "2026-12-16T19:19:19"
+}

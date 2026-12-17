@@ -16,6 +16,12 @@ For one stop and one route you get:
 | **Status** (`sensor.stop_<stop>_<route>_status`) | `on_time`, `delayed`, `early` (a minute or more off schedule), `cancelled`, or `no_service` when no bus is due within the hour. |
 | **Advisories** (`sensor.stop_<stop>_<route>_advisories`) | How many Winnipeg Transit service advisories and system messages affect this stop. An advisory counts when its title or text names the route (e.g. `BLUE`, `43`) or the stop number; every system message counts. Attribute `advisories`: a list of `title`, `body`, `priority` (1 is highest), `category`, `updated_at`, `type` and `matched_by` (`route`, `stop` or `system`), system messages first, then by priority and newest. |
 
+Most routes have several destinations (BLUE goes to University of Manitoba or St. Norbert). When you
+pick the route you can follow every bus on it (`BLUE`) or only the buses going to one destination
+(`BLUE → St. Norbert`). A destination stop gets its own entities, such as
+`sensor.stop_10641_blue_st_norbert_next_bus`, and you can add both kinds for the same stop.
+Advisories still match on the route and stop number.
+
 Bus times refresh every 60 seconds; advisories every 10 minutes (one fetch shared by all stops).
 
 ## Install
@@ -30,8 +36,8 @@ Bus times refresh every 60 seconds; advisories every 10 minutes (one fetch share
 
    [![Open your Home Assistant instance and start setting up the Winnipeg Transit integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=winnipeg_transit)
 
-   Enter the API key, then the first stop number (shown on the stop sign or at winnipegtransit.com) and pick a route.
-4. To add more stops, open the integration and click **Add stop**. It asks only for the stop and the route, and every stop shares the one API key. If the key is ever rejected, re-authenticate once and every stop picks up the new key.
+   Enter the API key, then the first stop number (shown on the stop sign or at winnipegtransit.com) and pick a route or a route's destination.
+4. To add more stops, open the integration and click **Add stop**. It asks only for the stop and the route (or destination), and every stop shares the one API key. If the key is ever rejected, re-authenticate once and every stop picks up the new key.
 5. To change the API key at any time (for example, to rotate it), open the integration, then ⋮ → **Reconfigure**, and enter the new key. Your stops are kept.
 
 ## Upgrading from 0.2.x

@@ -20,6 +20,8 @@ from custom_components.winnipeg_transit.const import (
     CONF_ROUTE_NUMBER,
     CONF_STOP_NAME,
     CONF_STOP_NUMBER,
+    CONF_VARIANT_KEY,
+    CONF_VARIANT_NAME,
     DOMAIN,
 )
 
@@ -32,6 +34,7 @@ from .conftest import (
     STATUS_URL,
     STOP_NAME,
     STOP_URL,
+    VARIANTS_URL,
     load_fixture,
     stop_subentry,
 )
@@ -48,6 +51,7 @@ def mock_setup_entry() -> Generator[None]:
 def _mock_stop_api(aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get(STOP_URL, json=load_fixture("stop.json"))
     aioclient_mock.get(ROUTES_URL, json=load_fixture("routes.json"))
+    aioclient_mock.get(VARIANTS_URL, json=load_fixture("variants.json"))
 
 
 async def _start(hass: HomeAssistant) -> dict:
@@ -74,6 +78,7 @@ async def test_full_flow_creates_entry_with_first_stop(
     assert result["description_placeholders"] == {"stop_number": "10641", "stop_name": STOP_NAME}
     options = result["data_schema"].schema[CONF_ROUTE_KEY].config["options"]
     assert {"value": "FX2", "label": "FX2 Main - St. Mary's"} in options
+    assert {"value": "FX2-1-V", "label": "FX2 → St. Vital Centre"} in options
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_ROUTE_KEY: "FX2"}
@@ -188,6 +193,154 @@ async def test_add_stop_subentry_reloads_and_creates_sensors(
     assert url.query["api-key"] == API_KEY
 
 
+async def test_route_options_list_any_then_each_destination(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    mock_setup_entry: None,
+) -> None:
+    _mock_stop_api(aioclient_mock)
+    mock_entry.add_to_hass(hass)
+    result = await _start_subentry(hass, mock_entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_STOP_NUMBER: 10641}
+    )
+    options = result["data_schema"].schema[CONF_ROUTE_KEY].config["options"]
+    assert options == [
+        {"value": "BLUE", "label": "BLUE"},
+        {"value": "BLUE-1-S", "label": "BLUE → St. Norbert"},
+        {"value": "BLUE-1-U", "label": "BLUE → University of Manitoba"},
+        {"value": "D14", "label": "D14 Dugald - Broadway"},
+        {"value": "D14-0-R", "label": "D14 → Redonda & Pandora"},
+        {"value": "D15", "label": "D15 Archibald - Ness"},
+        {"value": "D15-0-D", "label": "D15 → Downtown"},
+        {"value": "D15-0-S", "label": "D15 → Sage Creek"},
+        {"value": "FX2", "label": "FX2 Main - St. Mary's"},
+        {"value": "FX2-1-V", "label": "FX2 → St. Vital Centre"},
+        {"value": "FX3", "label": "FX3 Regent - Grant"},
+        {"value": "FX3-1-D", "label": "FX3 → Downtown"},
+        {"value": "FX3-1-L", "label": "FX3 → Grant at Laxdal"},
+        {"value": "FX3-1-S", "label": "FX3 → Sturgeon & Murray Park"},
+    ]  # W301-0 and W311-0 have no route at this stop: left out
+
+
+async def test_nameless_variant_is_labelled_by_key(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    mock_setup_entry: None,
+) -> None:
+    aioclient_mock.get(STOP_URL, json=load_fixture("stop.json"))
+    aioclient_mock.get(ROUTES_URL, json=load_fixture("routes.json"))
+    aioclient_mock.get(VARIANTS_URL, json={"variants": [{"key": "BLUE-0-D"}]})
+    mock_entry.add_to_hass(hass)
+    result = await _start_subentry(hass, mock_entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_STOP_NUMBER: 10641}
+    )
+    options = result["data_schema"].schema[CONF_ROUTE_KEY].config["options"]
+    assert {"value": "BLUE-0-D", "label": "BLUE → BLUE-0-D"} in options
+
+
+async def test_add_variant_next_to_any(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    mock_setup_entry: None,
+) -> None:
+    """The entry already follows BLUE (any): BLUE → St. Norbert is a separate stop."""
+    _mock_stop_api(aioclient_mock)
+    mock_entry.add_to_hass(hass)
+    result = await _start_subentry(hass, mock_entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_STOP_NUMBER: 10641}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_ROUTE_KEY: "BLUE-1-S"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Stop 10641 – BLUE → St. Norbert"
+    assert result["unique_id"] == "10641_BLUE-1-S"
+    assert result["data"] == {
+        CONF_STOP_NUMBER: 10641,
+        CONF_STOP_NAME: STOP_NAME,
+        CONF_ROUTE_KEY: "BLUE",
+        CONF_ROUTE_NUMBER: "BLUE",
+        CONF_VARIANT_KEY: "BLUE-1-S",
+        CONF_VARIANT_NAME: "St. Norbert",
+    }
+
+
+async def test_add_duplicate_variant_aborts(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_setup_entry: None,
+) -> None:
+    _mock_stop_api(aioclient_mock)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Winnipeg Transit",
+        version=2,
+        data={CONF_API_KEY: API_KEY},
+        subentries_data=[stop_subentry(variant=("BLUE-1-S", "St. Norbert"))],
+    )
+    entry.add_to_hass(hass)
+    result = await _start_subentry(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_STOP_NUMBER: 10641}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_ROUTE_KEY: "BLUE-1-S"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_first_stop_can_be_a_variant(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_setup_entry: None
+) -> None:
+    aioclient_mock.get(STATUS_URL, json=STATUS_OK)
+    _mock_stop_api(aioclient_mock)
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_API_KEY: API_KEY})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_STOP_NUMBER: 10641})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_ROUTE_KEY: "BLUE-1-U"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    (subentry,) = result["result"].subentries.values()
+    assert subentry.title == "Stop 10641 – BLUE → University of Manitoba"
+    assert subentry.unique_id == "10641_BLUE-1-U"
+    assert subentry.data[CONF_VARIANT_KEY] == "BLUE-1-U"
+
+
+@pytest.mark.parametrize(
+    ("variants_kwargs", "errors"),
+    [
+        ({"exc": TimeoutError()}, {"base": "cannot_connect"}),
+        ({"status": 500, "text": "Invalid API Key"}, {"base": "invalid_api_key"}),
+    ],
+)
+async def test_variants_lookup_errors(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_entry: MockConfigEntry,
+    mock_setup_entry: None,
+    variants_kwargs: dict,
+    errors: dict,
+) -> None:
+    aioclient_mock.get(STOP_URL, json=load_fixture("stop.json"))
+    aioclient_mock.get(ROUTES_URL, json=load_fixture("routes.json"))
+    aioclient_mock.get(VARIANTS_URL, **variants_kwargs)
+    mock_entry.add_to_hass(hass)
+    result = await _start_subentry(hass, mock_entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_STOP_NUMBER: 10641}
+    )
+    assert result["step_id"] == "user"
+    assert result["errors"] == errors
+
+
 async def test_add_duplicate_stop_aborts(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,
@@ -230,6 +383,7 @@ async def test_add_stop_errors(
     else:
         aioclient_mock.get(STOP_URL, **stop_kwargs)
     aioclient_mock.get(ROUTES_URL, json=routes_json or load_fixture("routes.json"))
+    aioclient_mock.get(VARIANTS_URL, json=load_fixture("variants.json"))
     mock_entry.add_to_hass(hass)
     result = await _start_subentry(hass, mock_entry)
     result = await hass.config_entries.subentries.async_configure(
