@@ -27,6 +27,7 @@ description: Use when writing or changing code that calls the Winnipeg Transit O
 | `start` filters on scheduled time, so a late bus scheduled before now drops out | Query from `now − LOOKBACK`, then filter on `effective ≥ now` |
 | No buses in the window → 200 with `routeSchedules: []` (not an error) | Treat as an empty list → `no_service` |
 | `estimated` and `bus` can be missing | `Departure.effective` falls back to `scheduled` |
+| The schedule ignores a `variant=` filter | Ask for `route=`, filter on `Departure.variant_key` |
 
 | Body (stripped) | Status | Raise |
 |---|---|---|

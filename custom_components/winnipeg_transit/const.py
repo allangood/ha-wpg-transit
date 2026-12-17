@@ -13,6 +13,8 @@ CONF_STOP_NUMBER = "stop_number"
 CONF_STOP_NAME = "stop_name"
 CONF_ROUTE_KEY = "route_key"
 CONF_ROUTE_NUMBER = "route_number"
+CONF_VARIANT_KEY = "variant_key"
+CONF_VARIANT_NAME = "variant_name"
 
 UPDATE_INTERVAL = timedelta(seconds=60)
 LOOKAHEAD = timedelta(minutes=60)

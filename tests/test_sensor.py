@@ -90,6 +90,37 @@ async def test_sensors_from_live_fixture(
     assert device.config_subentry_id == subentry_id
 
 
+async def test_variant_stop_shows_only_its_destination(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+    advisory_api: FakeAdvisoryApi,
+) -> None:
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    advisory_api.service = [service_advisory(title="BLUE detour", body="Detour on Main.")]
+    entry = MockConfigEntry(
+        domain="winnipeg_transit",
+        title="Winnipeg Transit",
+        version=2,
+        data={"api_key": "test-api-key"},
+        subentries_data=[stop_subentry(variant=("BLUE-1-S", "St. Norbert"))],
+    )
+    await _setup(hass, entry)
+
+    next_bus = hass.states.get("sensor.stop_10641_blue_st_norbert_next_bus")
+    assert next_bus is not None
+    assert next_bus.attributes["scheduled"].startswith("2026-12-15T08:21:00")
+    assert next_bus.attributes["destination"] == "St. Norbert"
+    assert {u["variant"] for u in next_bus.attributes["upcoming"]} == {"BLUE-1-S"}
+    assert next_bus.attributes["friendly_name"] == "Stop 10641 – BLUE → St. Norbert Next bus"
+    assert hass.states.get("sensor.stop_10641_blue_st_norbert_status").state == "on_time"
+    # Advisories still match on the route key.
+    assert hass.states.get("sensor.stop_10641_blue_st_norbert_advisories").state == "1"
+    entity = er.async_get(hass).async_get("sensor.stop_10641_blue_st_norbert_next_bus")
+    assert entity is not None and entity.unique_id == "10641_BLUE-1-S_next_bus"
+
+
 async def test_next_bus_state_is_estimated_time(
     hass: HomeAssistant,
     aioclient_mock: AiohttpClientMocker,

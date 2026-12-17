@@ -31,6 +31,7 @@ from .conftest import (
     FakeAdvisoryApi,
     load_fixture,
     service_advisory,
+    stop_subentry,
 )
 
 
@@ -40,6 +41,7 @@ def dep(
     *,
     cancelled: bool = False,
     key: str | None = None,
+    variant: str = "BLUE-1-U",
 ) -> Departure:
     """Departure on 2026-12-15; times as 'HH:MM' or 'HH:MM:SS'."""
 
@@ -51,7 +53,7 @@ def dep(
         scheduled=t(scheduled),
         estimated=t(estimated) if estimated else None,
         cancelled=cancelled,
-        variant_key="BLUE-1-U",
+        variant_key=variant,
         destination="University of Manitoba",
         bus_id=1,
     )
@@ -99,6 +101,20 @@ def test_build_schedule_empty() -> None:
     assert data.departures == []
     assert data.first is None
     assert data.next_running is None
+
+
+def test_build_schedule_filters_variant() -> None:
+    departures = [
+        dep("08:20", key="u1"),
+        dep("08:22", key="s1", variant="BLUE-1-S"),
+        dep("08:30", key="u2"),
+        dep("08:40", key="s2", variant="BLUE-1-S"),
+    ]
+    data = build_schedule(departures, NOW, variant_key="BLUE-1-S")
+    assert [d.key for d in data.departures] == ["s1", "s2"]
+    assert data.first is not None and data.first.key == "s1"
+    # No variant: every departure on the route, as before.
+    assert len(build_schedule(departures, NOW).departures) == 4
 
 
 def test_build_schedule_live_fixture_order() -> None:
@@ -149,6 +165,29 @@ async def test_coordinator_update(
     assert url.query["route"] == "BLUE"
     assert url.query["start"] == "2026-12-15T07:59:00"
     assert url.query["end"] == "2026-12-15T09:14:00"
+
+
+async def test_coordinator_follows_one_variant(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, freezer: FrozenDateTimeFactory
+) -> None:
+    """The API ignores a variant filter: ask for the route, keep only the variant."""
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    entry = MockConfigEntry(
+        domain="winnipeg_transit",
+        version=2,
+        data={"api_key": API_KEY},
+        subentries_data=[stop_subentry(variant=("BLUE-1-S", "St. Norbert"))],
+    )
+    coordinator = await _coordinator(hass, entry)
+    data = await coordinator._async_update_data()
+
+    assert {d.variant_key for d in data.departures} == {"BLUE-1-S"}
+    assert data.first is not None
+    assert data.first.scheduled == datetime(2026, 12, 15, 8, 21, tzinfo=WPG)
+    _, url, _, _ = aioclient_mock.mock_calls[0]
+    assert url.query["route"] == "BLUE"
+    assert "variant" not in url.query
 
 
 async def test_coordinator_window_crosses_midnight(

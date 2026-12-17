@@ -17,6 +17,7 @@ from custom_components.winnipeg_transit.api import (
     InvalidApiKey,
     Route,
     StopNotFound,
+    Variant,
     WinnipegTransitClient,
     WinnipegTransitError,
     format_time,
@@ -33,6 +34,7 @@ from .conftest import (
     STOP_NAME,
     STATUS_URL,
     STOP_URL,
+    VARIANTS_URL,
     WPG,
     load_fixture,
     schedule_payload,
@@ -79,6 +81,53 @@ async def test_get_routes(hass: HomeAssistant, aioclient_mock: AiohttpClientMock
     assert [r.key for r in routes] == ["BLUE", "D14", "D15", "FX2", "FX3"]
     _, url, _, _ = aioclient_mock.mock_calls[0]
     assert url.query["stop"] == "10641"
+
+
+async def test_get_variants_live_fixture(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(VARIANTS_URL, json=load_fixture("variants.json"))
+    variants = await _client(hass).async_get_variants(10641)
+    assert Variant(key="BLUE-1-U", name="University of Manitoba") in variants
+    assert Variant(key="BLUE-1-S", name="St. Norbert") in variants
+    assert Variant(key="W311-0", name=None) in variants  # name missing in the live data
+    assert len(variants) == 11
+    _, url, _, _ = aioclient_mock.mock_calls[0]
+    assert url.query["stop"] == "10641"
+
+
+@pytest.mark.parametrize(
+    ("key", "route_key"), [("BLUE-1-U", "BLUE"), ("FX2-1-V", "FX2"), ("W311-0", "W311")]
+)
+def test_variant_route_key(key: str, route_key: str) -> None:
+    assert Variant(key=key, name=None).route_key == route_key
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            {"variants": {"key": "BLUE-1-S", "name": "St. Norbert"}},  # one item as an object
+            [Variant(key="BLUE-1-S", name="St. Norbert")],
+        ),
+        ({"variants": None}, []),
+        ({}, []),
+        ({"variants": [{"key": "BLUE-1-S", "name": "  "}]}, [Variant(key="BLUE-1-S", name=None)]),
+    ],
+)
+async def test_get_variants_shapes(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, payload: dict, expected: list
+) -> None:
+    aioclient_mock.get(VARIANTS_URL, json=payload)
+    assert await _client(hass).async_get_variants(10641) == expected
+
+
+async def test_get_variants_bad_shape(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(VARIANTS_URL, json={"variants": [{"name": "no key"}]})
+    with pytest.raises(WinnipegTransitError):
+        await _client(hass).async_get_variants(10641)
 
 
 async def test_get_departures_live_fixture(

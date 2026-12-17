@@ -1,4 +1,4 @@
-"""Next bus and status sensors."""
+"""Next bus, status and advisories sensors."""
 from __future__ import annotations
 
 from datetime import datetime

@@ -52,6 +52,19 @@ class Route:
 
 
 @dataclass(frozen=True)
+class Variant:
+    """One pattern of a route, named after where it goes ('BLUE-1-S', 'St. Norbert')."""
+
+    key: str
+    name: str | None
+
+    @property
+    def route_key(self) -> str:
+        """Keys look like ROUTE-DIRECTION-SUFFIX, so the route is the part before the first '-'."""
+        return self.key.split("-", 1)[0]
+
+
+@dataclass(frozen=True)
 class Departure:
     key: str
     scheduled: datetime
@@ -242,6 +255,17 @@ class WinnipegTransitClient:
         except (KeyError, TypeError, ValueError):
             raise WinnipegTransitError("Unexpected routes response") from None
         return sorted(routes, key=lambda route: route.number)
+
+    async def async_get_variants(self, stop_number: int) -> list[Variant]:
+        """Variants that serve the stop. The name (destination) can be missing."""
+        data = await self._get("variants.json", {"stop": str(stop_number)})
+        try:
+            return [
+                Variant(key=str(raw["key"]), name=_optional_str(raw.get("name")))
+                for raw in _as_list(data.get("variants"))
+            ]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise WinnipegTransitError("Unexpected variants response") from None
 
     async def async_get_departures(
         self, stop_number: int, route_key: str, start: datetime, end: datetime

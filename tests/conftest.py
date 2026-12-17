@@ -21,6 +21,8 @@ from custom_components.winnipeg_transit.const import (
     CONF_ROUTE_NUMBER,
     CONF_STOP_NAME,
     CONF_STOP_NUMBER,
+    CONF_VARIANT_KEY,
+    CONF_VARIANT_NAME,
     DOMAIN,
 )
 
@@ -29,6 +31,7 @@ API_KEY = "test-api-key"
 BASE = "https://api.winnipegtransit.com/v4"
 STOP_URL = f"{BASE}/stops/10641.json"
 ROUTES_URL = f"{BASE}/routes.json"
+VARIANTS_URL = f"{BASE}/variants.json"
 SCHEDULE_URL = f"{BASE}/stops/10641/schedule.json"
 STATUS_URL = f"{BASE}/statuses/schedule.json"
 SERVICE_ADVISORIES_URL = f"{BASE}/service-advisories.json"
@@ -87,17 +90,22 @@ def schedule_payload(*stops: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def stop_subentry(stop: int = 10641, route: str = "BLUE") -> ConfigSubentryData:
+def stop_subentry(
+    stop: int = 10641, route: str = "BLUE", variant: tuple[str, str] | None = None
+) -> ConfigSubentryData:
+    """A stop subentry for any destination, or for one variant (key, name)."""
+    data: dict[str, Any] = {
+        CONF_STOP_NUMBER: stop,
+        CONF_STOP_NAME: STOP_NAME,
+        CONF_ROUTE_KEY: route,
+        CONF_ROUTE_NUMBER: route,
+    }
+    title, unique_id = f"Stop {stop} – {route}", f"{stop}_{route}"
+    if variant is not None:
+        data[CONF_VARIANT_KEY], data[CONF_VARIANT_NAME] = variant
+        title, unique_id = f"{title} → {variant[1]}", f"{stop}_{variant[0]}"
     return ConfigSubentryData(
-        subentry_type="stop",
-        title=f"Stop {stop} – {route}",
-        unique_id=f"{stop}_{route}",
-        data={
-            CONF_STOP_NUMBER: stop,
-            CONF_STOP_NAME: STOP_NAME,
-            CONF_ROUTE_KEY: route,
-            CONF_ROUTE_NUMBER: route,
-        },
+        subentry_type="stop", title=title, unique_id=unique_id, data=data
     )
 
 
