@@ -11,6 +11,7 @@ from .api import WinnipegTransitClient
 from .const import SUBENTRY_TYPE_STOP
 from .coordinator import (
     AdvisoryCoordinator,
+    HolidayCoordinator,
     ServiceStatusCoordinator,
     WinnipegTransitConfigEntry,
     WinnipegTransitCoordinator,
@@ -19,11 +20,11 @@ from .coordinator import (
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.CALENDAR, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WinnipegTransitConfigEntry) -> bool:
-    """Create the advisory and service status coordinators, and one schedule coordinator per stop subentry."""
+    """Create the entry-wide coordinators (advisories, service status, holidays) and one schedule coordinator per stop subentry."""
     client = WinnipegTransitClient(async_get_clientsession(hass), entry.data[CONF_API_KEY])
     # async_refresh (not first_refresh): a failing fetch leaves its sensors unavailable
     # instead of failing setup, and one failing stop must not block the others.
@@ -32,6 +33,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: WinnipegTransitConfigEnt
     await advisories.async_refresh()
     service_status = ServiceStatusCoordinator(hass, entry, client)
     await service_status.async_refresh()
+    holidays = HolidayCoordinator(hass, entry, client)
+    await holidays.async_refresh()
     schedules: dict[str, WinnipegTransitCoordinator] = {}
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_TYPE_STOP:
@@ -40,7 +43,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: WinnipegTransitConfigEnt
         await coordinator.async_refresh()
         schedules[subentry_id] = coordinator
     entry.runtime_data = WinnipegTransitData(
-        schedules=schedules, advisories=advisories, service_status=service_status
+        schedules=schedules,
+        advisories=advisories,
+        service_status=service_status,
+        holidays=holidays,
     )
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

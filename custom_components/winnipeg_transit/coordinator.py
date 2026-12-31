@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
@@ -16,6 +16,7 @@ from .api import (
     KIND_SYSTEM_MESSAGE,
     Advisory,
     Departure,
+    Holiday,
     InvalidApiKey,
     ServiceStatus,
     WinnipegTransitClient,
@@ -27,6 +28,8 @@ from .const import (
     CONF_STOP_NUMBER,
     CONF_VARIANT_KEY,
     DOMAIN,
+    HOLIDAY_RETRY_INTERVAL,
+    HOLIDAY_UPDATE_INTERVAL,
     LOOKAHEAD,
     LOOKBACK,
     SERVICE_STATUS_UPDATE_INTERVAL,
@@ -263,6 +266,48 @@ class ServiceStatusCoordinator(DataUpdateCoordinator[ServiceStatus]):
             raise UpdateFailed(str(err)) from err
 
 
+def winnipeg_today() -> date:
+    return dt_util.now(WINNIPEG_TZ).date()
+
+
+def upcoming_holidays(holidays: list[Holiday], today: date) -> list[Holiday]:
+    """Holidays that aren't over yet; today's counts until midnight."""
+    return [holiday for holiday in holidays if holiday.date >= today]
+
+
+class HolidayCoordinator(DataUpdateCoordinator[list[Holiday]]):
+    """Fetch the holiday list for the whole entry; it rarely changes."""
+
+    config_entry: WinnipegTransitConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: WinnipegTransitConfigEntry,
+        client: WinnipegTransitClient,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} holidays",
+            update_interval=HOLIDAY_UPDATE_INTERVAL,
+        )
+        self.client = client
+
+    async def _async_update_data(self) -> list[Holiday]:
+        # Until a fetch succeeds, retry soon instead of staying unavailable for 12 hours.
+        self.update_interval = HOLIDAY_RETRY_INTERVAL
+        try:
+            holidays = await self.client.async_get_holidays()
+        except InvalidApiKey as err:
+            raise ConfigEntryAuthFailed("Winnipeg Transit rejected the API key") from err
+        except WinnipegTransitError as err:
+            raise UpdateFailed(str(err)) from err
+        self.update_interval = HOLIDAY_UPDATE_INTERVAL
+        return holidays
+
+
 @dataclass
 class WinnipegTransitData:
     """What a loaded entry keeps in runtime_data."""
@@ -270,3 +315,4 @@ class WinnipegTransitData:
     schedules: dict[str, WinnipegTransitCoordinator]
     advisories: AdvisoryCoordinator
     service_status: ServiceStatusCoordinator
+    holidays: HolidayCoordinator

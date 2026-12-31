@@ -1,5 +1,10 @@
 {
   "entity": {
+    "calendar": {
+      "holidays": {
+        "default": "mdi:calendar-star"
+      }
+    },
     "sensor": {
       "next_bus": {
         "default": "mdi:bus-clock"
@@ -12,6 +17,9 @@
       },
       "service_status": {
         "default": "mdi:bus-alert"
+      },
+      "next_holiday": {
+        "default": "mdi:calendar-star"
       }
     }
   }

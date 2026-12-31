@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import aiohttp
@@ -111,6 +111,15 @@ class ServiceStatus:
 
     value: str
     message: str | None
+
+
+@dataclass(frozen=True)
+class Holiday:
+    """A day with a special schedule; schedule_type is the one that runs ('Sunday')."""
+
+    date: date
+    name: str
+    schedule_type: str | None
 
 
 def parse_time(value: str) -> datetime:
@@ -303,6 +312,22 @@ class WinnipegTransitClient:
         if value is None:
             raise WinnipegTransitError("Unexpected statuses response")
         return ServiceStatus(value=value, message=_optional_str(raw.get("message")))
+
+    async def async_get_holidays(self) -> list[Holiday]:
+        """Holidays the API lists (a few months, some already past), by date."""
+        data = await self._get("holidays.json")
+        try:
+            holidays = [
+                Holiday(
+                    date=date.fromisoformat(raw["date"]),
+                    name=_optional_str(raw.get("description")) or "Holiday",
+                    schedule_type=_optional_str(raw.get("scheduleType")),
+                )
+                for raw in _as_list(data.get("holidays"))
+            ]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise WinnipegTransitError("Unexpected holidays response") from None
+        return sorted(holidays, key=lambda holiday: holiday.date)
 
     async def async_get_service_advisories(self) -> list[Advisory]:
         data = await self._get("service-advisories.json")

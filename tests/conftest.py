@@ -37,6 +37,7 @@ STATUS_URL = f"{BASE}/statuses/schedule.json"
 SERVICE_ADVISORIES_URL = f"{BASE}/service-advisories.json"
 SYSTEM_MESSAGES_URL = f"{BASE}/system-messages.json"
 STATUSES_URL = f"{BASE}/statuses.json"
+HOLIDAYS_URL = f"{BASE}/holidays.json"
 STOP_NAME = "Southbound Main at Broadway (Union Station)"
 WPG = ZoneInfo("America/Winnipeg")
 NOW = datetime(2026, 12, 15, 8, 14, 0, tzinfo=WPG)
@@ -191,6 +192,30 @@ class FakeStatusApi:
 @pytest.fixture(autouse=True)
 def status_api(aioclient_mock: AiohttpClientMocker) -> FakeStatusApi:
     return FakeStatusApi(aioclient_mock)
+
+
+class FakeHolidayApi:
+    """Serves holidays.json from mutable state, for every test (like FakeAdvisoryApi)."""
+
+    def __init__(self, mocker: AiohttpClientMocker) -> None:
+        self._mocker = mocker
+        self.holidays: Any = load_fixture("holidays.json")["holidays"]
+        self.status = 200
+        self.text = ""
+        self.register()
+
+    def register(self) -> None:
+        self._mocker.get(HOLIDAYS_URL, side_effect=self._holidays)
+
+    async def _holidays(self, method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        if self.status != 200:
+            return AiohttpClientMockResponse("GET", url, status=self.status, text=self.text)
+        return AiohttpClientMockResponse("GET", url, json={"holidays": self.holidays})
+
+
+@pytest.fixture(autouse=True)
+def holiday_api(aioclient_mock: AiohttpClientMocker) -> FakeHolidayApi:
+    return FakeHolidayApi(aioclient_mock)
 
 
 @pytest.fixture(autouse=True)
