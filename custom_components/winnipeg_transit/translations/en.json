@@ -99,6 +99,9 @@
       },
       "advisories": {
         "name": "Advisories"
+      },
+      "service_status": {
+        "name": "Service status"
       }
     }
   }

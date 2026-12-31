@@ -1,4 +1,4 @@
-"""Next bus, status and advisories sensors."""
+"""Next bus, status, advisories and service status sensors."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -22,6 +22,7 @@ from .const import (
 from .coordinator import (
     AdvisoryCoordinator,
     MatchedAdvisory,
+    ServiceStatusCoordinator,
     WinnipegTransitConfigEntry,
     WinnipegTransitCoordinator,
     advisories_for_stop,
@@ -35,6 +36,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     data = entry.runtime_data
+    async_add_entities([ServiceStatusSensor(data.service_status)])
     for subentry_id, coordinator in data.schedules.items():
         async_add_entities(
             [
@@ -181,3 +183,33 @@ class AdvisoriesSensor(CoordinatorEntity[AdvisoryCoordinator], SensorEntity):
         if self.coordinator.data is None:
             return {}
         return {"advisories": [_advisory_attributes(m) for m in self._matches()]}
+
+
+class ServiceStatusSensor(CoordinatorEntity[ServiceStatusCoordinator], SensorEntity):
+    """The city-wide schedule status and its message; one per entry, not per stop.
+
+    Plain text rather than an enum: 'regular' is the only value seen so far.
+    """
+
+    _attr_has_entity_name = True
+    _attr_attribution = ATTRIBUTION
+    _attr_translation_key = "service_status"
+
+    def __init__(self, coordinator: ServiceStatusCoordinator) -> None:
+        super().__init__(coordinator)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_service_status"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry_id)},
+            name="Winnipeg Transit",
+            manufacturer="Winnipeg Transit",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.data.value if self.coordinator.data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"message": self.coordinator.data.message} if self.coordinator.data else {}

@@ -14,6 +14,7 @@ from custom_components.winnipeg_transit.api import (
     KIND_SERVICE_ADVISORY,
     KIND_SYSTEM_MESSAGE,
     Advisory,
+    ServiceStatus,
     InvalidApiKey,
     Route,
     StopNotFound,
@@ -29,6 +30,7 @@ from .conftest import (
     SERVICE_ADVISORIES_URL,
     SYSTEM_MESSAGES_URL,
     FakeAdvisoryApi,
+    FakeStatusApi,
     ROUTES_URL,
     SCHEDULE_URL,
     STOP_NAME,
@@ -380,3 +382,41 @@ async def test_missing_lists_are_empty(
     client = _client(hass)
     assert await client.async_get_service_advisories() == []
     assert await client.async_get_system_messages() == []
+
+
+async def test_service_status_live_fixture(hass: HomeAssistant, status_api: FakeStatusApi) -> None:
+    assert await _client(hass).async_get_service_status() == ServiceStatus(
+        value="regular", message="Winnipeg Transit is currently operating regular service"
+    )
+
+
+async def test_service_status_single_object_without_message(
+    hass: HomeAssistant, status_api: FakeStatusApi
+) -> None:
+    status_api.statuses = {"name": "schedule", "value": "holiday"}
+    assert await _client(hass).async_get_service_status() == ServiceStatus("holiday", None)
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        None,
+        [],
+        ["text"],
+        [{"name": "omnibus", "value": "normal"}],
+        [{"name": "schedule"}],
+        [{"name": "schedule", "value": " "}],
+    ],
+)
+async def test_service_status_bad_shape(
+    hass: HomeAssistant, status_api: FakeStatusApi, statuses: Any
+) -> None:
+    status_api.statuses = statuses
+    with pytest.raises(WinnipegTransitError, match="Unexpected statuses response"):
+        await _client(hass).async_get_service_status()
+
+
+async def test_service_status_invalid_key(hass: HomeAssistant, status_api: FakeStatusApi) -> None:
+    status_api.status, status_api.text = 500, "Invalid API Key"
+    with pytest.raises(InvalidApiKey):
+        await _client(hass).async_get_service_status()

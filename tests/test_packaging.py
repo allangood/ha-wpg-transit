@@ -41,3 +41,4 @@ async def test_entity_icons(hass: HomeAssistant) -> None:
     assert icons["next_bus"]["default"] == "mdi:bus-clock"
     assert icons["status"]["default"] == "mdi:clock-outline"
     assert icons["advisories"]["default"] == "mdi:alert"
+    assert icons["service_status"]["default"] == "mdi:bus-alert"
