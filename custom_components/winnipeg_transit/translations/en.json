@@ -83,6 +83,11 @@
     }
   },
   "entity": {
+    "calendar": {
+      "holidays": {
+        "name": "Holidays"
+      }
+    },
     "sensor": {
       "next_bus": {
         "name": "Next bus"
@@ -102,6 +107,9 @@
       },
       "service_status": {
         "name": "Service status"
+      },
+      "next_holiday": {
+        "name": "Next holiday"
       }
     }
   }

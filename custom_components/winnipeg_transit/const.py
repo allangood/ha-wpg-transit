@@ -21,6 +21,8 @@ LOOKAHEAD = timedelta(minutes=60)
 LOOKBACK = timedelta(minutes=15)
 ADVISORY_UPDATE_INTERVAL = timedelta(minutes=10)
 SERVICE_STATUS_UPDATE_INTERVAL = timedelta(minutes=10)
+HOLIDAY_UPDATE_INTERVAL = timedelta(hours=12)
+HOLIDAY_RETRY_INTERVAL = timedelta(minutes=10)
 
 STATUS_ON_TIME = "on_time"
 STATUS_DELAYED = "delayed"

@@ -17,11 +17,16 @@ and destination, e.g. `blue_st_norbert`.
 | **Status** (`sensor.stop_<stop>_<route>_status`) | `on_time`, `delayed`, `early` (a minute or more off schedule), `cancelled`, or `no_service` when no bus is due within the hour. |
 | **Advisories** (`sensor.stop_<stop>_<route>_advisories`) | How many Winnipeg Transit service advisories and system messages affect this stop. An advisory counts when its title or text names the route (e.g. `BLUE`, `43`) or the stop number; every system message counts. Attribute `advisories`: a list of `title`, `body`, `priority` (1 is highest), `category`, `updated_at`, `type` and `matched_by` (`route`, `stop` or `system`), system messages first, then by priority and newest. |
 
-One more sensor covers the whole system, however many stops you add:
+These cover the whole system, however many stops you add:
 
 | Entity | What it shows |
 |---|---|
 | **Service status** (`sensor.winnipeg_transit_service_status`) | The schedule Winnipeg Transit is running on, as the API reports it: `regular` on a normal day. Attribute `message`: the full text, e.g. "Winnipeg Transit is currently operating regular service". |
+| **Next holiday** (`sensor.winnipeg_transit_next_holiday`) | The date of the next holiday with a special schedule (today's date on the holiday itself). Attributes: `name`, `schedule_type` (the schedule that runs, e.g. `Sunday`), `days_until`, `upcoming` (the holidays after it). |
+| **Holidays** (`calendar.winnipeg_transit_holidays`) | The same holidays as all-day events. It appears in Home Assistant's Calendar panel by itself. |
+
+Holiday names and dates come from Winnipeg Transit, which lists only the next few months; later ones
+appear when it adds them.
 
 Most routes have several destinations (BLUE goes to University of Manitoba or St. Norbert). When you
 pick the route you can follow every bus on it (`BLUE`) or only the buses going to one destination
@@ -32,7 +37,8 @@ Advisories still match on the route and stop number.
 Destinations come from Winnipeg Transit's schedule periods (the current one runs until April 11, 2027).
 If a new period renames a destination, its stop shows `no_service` all the time: remove it and add it again.
 
-Bus times refresh every 60 seconds; advisories and the service status every 10 minutes (one fetch shared by all stops).
+Bus times refresh every 60 seconds; advisories and the service status
+every 10 minutes, and holidays every 12 hours (one fetch shared by all stops).
 
 ## Install
 
@@ -97,6 +103,44 @@ Advisories don't list affected routes or stops in a structured way, so matching 
 An advisory that describes an area without naming your route or stop is missed, and a short
 numeric route can occasionally match an unrelated number; `matched_by` shows why each one counted.
 If the advisory fetch fails, the sensor is `unavailable` rather than `0`.
+
+## Example: show a holiday message on a dashboard
+
+This Markdown card appears a week before a holiday and is hidden the rest of the time. The sentence is
+the card's, so change or translate it as you like.
+
+```yaml
+type: markdown
+show_empty: false
+content: >-
+  {% set holiday = 'sensor.winnipeg_transit_next_holiday' %}
+  {% if has_value(holiday) and state_attr(holiday, 'days_until') <= 7 %}
+  Transit is operating holiday service on
+  {{ strptime(states(holiday), '%Y-%m-%d').strftime('%B %-d, %Y') }}
+  for {{ state_attr(holiday, 'name') }}
+  {% endif %}
+```
+
+## Example: remind me the evening before a holiday
+
+```yaml
+triggers:
+  - trigger: time
+    at: "20:00:00"
+conditions:
+  - condition: numeric_state
+    entity_id: sensor.winnipeg_transit_next_holiday
+    attribute: days_until
+    above: 0
+    below: 2
+actions:
+  - action: notify.notify
+    data:
+      title: Winnipeg Transit
+      message: >
+        Tomorrow is {{ state_attr('sensor.winnipeg_transit_next_holiday', 'name') }}: buses run on the
+        {{ state_attr('sensor.winnipeg_transit_next_holiday', 'schedule_type') }} schedule.
+```
 
 ## Development
 

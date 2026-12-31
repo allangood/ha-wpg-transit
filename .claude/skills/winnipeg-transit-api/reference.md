@@ -94,7 +94,7 @@ Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`). `Variant.route_key` t
 |---|---|---|
 | `statuses` | ✔ live | `{"statuses":[{"name":"omnibus","value":"normal","description":…,"updatedAt":…},{"name":"schedule","value":"regular","message":"Winnipeg Transit is currently operating regular service"}]}` |
 | `statuses/schedule` | ✔ live | `{"status":{"name":"schedule","value":"regular","message":…}}` |
-| `holidays` | ✔ live | `{"holidays":[{"date":"2026-12-25","description":"Christmas ","scheduleType":"Sunday"},…]}`. Note the trailing spaces in `description`. |
+| `holidays` | ✔ live | `{"holidays":[{"date":"2026-12-25","description":"Christmas ","scheduleType":"Sunday"},…]}`. Note the trailing spaces in `description`. Lists a few months, including days just past. Captured as `tests/fixtures/holidays.json` (2026-12-31), read by `HolidayCoordinator`. |
 | `system-messages` | ✔ live | `{"systemMessages":[],"queryTime":…}`. Always empty so far, so the **item shape is unverified**. The parser takes the title from the first of `title`, `message`, `text`, `description`, the body from `message`, `text` or `body` (when it differs from the title), and drops items with no text. Capture a fixture when one appears. |
 
 `ServiceStatusCoordinator` reads the `schedule` item of `statuses` every 10 min (fixture `tests/fixtures/statuses.json`, captured 2026-12-31). `regular` is the only `value` seen so far, so don't turn it into an enum. Config flow key validation uses `statuses/schedule`.

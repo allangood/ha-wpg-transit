@@ -1,7 +1,7 @@
-"""Next bus, status, advisories and service status sensors."""
+"""Next bus, status, advisories, service status and next holiday sensors."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -11,6 +11,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import Holiday
 from .const import (
     ATTRIBUTION,
     CONF_ROUTE_KEY,
@@ -27,7 +28,9 @@ from .coordinator import (
     WinnipegTransitCoordinator,
     advisories_for_stop,
     departure_status,
+    winnipeg_today,
 )
+from .entity import HolidayEntity, entry_device_info
 
 
 async def async_setup_entry(
@@ -36,7 +39,12 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     data = entry.runtime_data
-    async_add_entities([ServiceStatusSensor(data.service_status)])
+    async_add_entities(
+        [
+            ServiceStatusSensor(data.service_status),
+            NextHolidaySensor(data.holidays, "next_holiday"),
+        ]
+    )
     for subentry_id, coordinator in data.schedules.items():
         async_add_entities(
             [
@@ -197,14 +205,9 @@ class ServiceStatusSensor(CoordinatorEntity[ServiceStatusCoordinator], SensorEnt
 
     def __init__(self, coordinator: ServiceStatusCoordinator) -> None:
         super().__init__(coordinator)
-        entry_id = coordinator.config_entry.entry_id
-        self._attr_unique_id = f"{entry_id}_service_status"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry_id)},
-            name="Winnipeg Transit",
-            manufacturer="Winnipeg Transit",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        entry = coordinator.config_entry
+        self._attr_unique_id = f"{entry.entry_id}_service_status"
+        self._attr_device_info = entry_device_info(entry)
 
     @property
     def native_value(self) -> str | None:
@@ -213,3 +216,36 @@ class ServiceStatusSensor(CoordinatorEntity[ServiceStatusCoordinator], SensorEnt
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"message": self.coordinator.data.message} if self.coordinator.data else {}
+
+
+def _holiday_attributes(holiday: Holiday) -> dict[str, Any]:
+    return {
+        "date": holiday.date.isoformat(),
+        "name": holiday.name,
+        "schedule_type": holiday.schedule_type,
+    }
+
+
+class NextHolidaySensor(HolidayEntity, SensorEntity):
+    """Date of the next holiday (today's, on a holiday); one per entry."""
+
+    _attr_device_class = SensorDeviceClass.DATE
+    _unrecorded_attributes = frozenset({"upcoming"})
+
+    @property
+    def native_value(self) -> date | None:
+        upcoming = self.upcoming
+        return upcoming[0].date if upcoming else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        upcoming = self.upcoming
+        if not upcoming:
+            return {}
+        first, *later = upcoming
+        return {
+            "name": first.name,
+            "schedule_type": first.schedule_type,
+            "days_until": (first.date - winnipeg_today()).days,
+            "upcoming": [_holiday_attributes(holiday) for holiday in later],
+        }

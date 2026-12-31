@@ -1,0 +1,35 @@
+{
+    "holidays": [
+        {
+            "date": "2026-12-25",
+            "description": "Christmas ",
+            "scheduleType": "Sunday"
+        },
+        {
+            "date": "2026-12-26",
+            "description": "Boxing Day",
+            "scheduleType": "Sunday"
+        },
+        {
+            "date": "2027-01-01",
+            "description": "New Year's Day",
+            "scheduleType": "Sunday"
+        },
+        {
+            "date": "2027-02-15",
+            "description": "Louis Riel",
+            "scheduleType": "Sunday"
+        },
+        {
+            "date": "2027-03-26",
+            "description": "Good Friday",
+            "scheduleType": "Sunday"
+        },
+        {
+            "date": "2027-03-28",
+            "description": "Easter Sunday",
+            "scheduleType": "Sunday"
+        }
+    ],
+    "queryTime": "2026-12-31T07:25:12"
+}
