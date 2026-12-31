@@ -20,6 +20,7 @@ UPDATE_INTERVAL = timedelta(seconds=60)
 LOOKAHEAD = timedelta(minutes=60)
 LOOKBACK = timedelta(minutes=15)
 ADVISORY_UPDATE_INTERVAL = timedelta(minutes=10)
+SERVICE_STATUS_UPDATE_INTERVAL = timedelta(minutes=10)
 
 STATUS_ON_TIME = "on_time"
 STATUS_DELAYED = "delayed"

@@ -5,20 +5,22 @@ HACS integration `winnipeg_transit`. One config entry (single instance, VERSION 
 - **Status**: an enum sensor with `on_time`, `delayed`, `early`, `cancelled` or `no_service`.
 - **Advisories**: a count sensor of service advisories that name the route key or stop number in their text, plus every system message. Attribute `advisories` holds the items.
 
+The entry itself (not a stop) has one **Service status** sensor on its own device: the `schedule` item of `statuses`, with attribute `message`. It is plain text, not an enum, because only `regular` has been seen.
+
 Data comes from the Winnipeg Transit Open Data API **v4**. Before touching `api.py` or adding anything that calls the API, load the project skill **`winnipeg-transit-api`** (`.claude/skills/winnipeg-transit-api/`). It covers endpoints, response quirks and the patterns this code uses.
 
 ## Layout
 | File | Responsibility |
 |---|---|
 | `custom_components/winnipeg_transit/api.py` | The only module that talks HTTP: client, exceptions, dataclasses, parsing |
-| `coordinator.py` | One schedule coordinator per stop subentry (60 s) and one `AdvisoryCoordinator` per entry (10 min). `entry.runtime_data` is `WinnipegTransitData(schedules: subentry_id → coordinator, advisories)`. Handles the time window, sorting, variant filtering (`build_schedule(variant_key=…)`: the API can't filter by variant), `departure_status()`, `advisories_for_stop()` matching, and mapping errors to HA exceptions |
+| `coordinator.py` | One schedule coordinator per stop subentry (60 s) and one `AdvisoryCoordinator` and one `ServiceStatusCoordinator` per entry (10 min each; separate so one failing leaves the other working). `entry.runtime_data` is `WinnipegTransitData(schedules: subentry_id → coordinator, advisories, service_status)`. Handles the time window, sorting, variant filtering (`build_schedule(variant_key=…)`: the API can't filter by variant), `departure_status()`, `advisories_for_stop()` matching, and mapping errors to HA exceptions |
 | `sensor.py` | Entities. They only render `coordinator.data` |
 | `config_flow.py` | Main flow (key → first stop → route), `StopSubentryFlow` (stop → route). The route dropdown is built by `_route_choices()` from `routes?stop=` + `variants?stop=`: each route ("any destination", option value = route key) then its variants (value = variant key), as `RouteChoice`s. Reauth and reconfigure (change the one key for all stops; both use `_async_change_key`). The flows share module-level helpers |
 | `const.py` | Constants, status values, windows |
-| `icons.json` | Entity icons: Next bus `mdi:bus-clock`, Status `mdi:clock-outline`, Advisories `mdi:alert` |
+| `icons.json` | Entity icons: Next bus `mdi:bus-clock`, Status `mdi:clock-outline`, Advisories `mdi:alert`, Service status `mdi:bus-alert` |
 | `translations/en.json` | Every UI string (config flow, entity names, enum states) |
 | `brand/` | `icon.png` / `icon@2x.png`. Regenerate with `scripts/draw_icon.py` |
-| `tests/` | pytest + `pytest-homeassistant-custom-component`. HTTP is mocked with `aioclient_mock`, and `tests/fixtures/` holds real API captures. `conftest.py`'s autouse `advisory_api` fake serves the two advisory URLs: change its fields instead of registering them. `stop_subentry(variant=(key, name))` builds a destination stop. A flow test that reaches the route step must mock `VARIANTS_URL` too (`_mock_stop_api` does) |
+| `tests/` | pytest + `pytest-homeassistant-custom-component`. HTTP is mocked with `aioclient_mock`, and `tests/fixtures/` holds real API captures. `conftest.py`'s autouse `advisory_api` fake serves the two advisory URLs: change its fields instead of registering them. `status_api` does the same for `statuses.json`. `stop_subentry(variant=(key, name))` builds a destination stop. A flow test that reaches the route step must mock `VARIANTS_URL` too (`_mock_stop_api` does) |
 | `docs/superpowers/` | Design specs and implementation plans |
 
 ## Rules

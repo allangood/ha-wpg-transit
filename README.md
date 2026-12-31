@@ -17,6 +17,12 @@ and destination, e.g. `blue_st_norbert`.
 | **Status** (`sensor.stop_<stop>_<route>_status`) | `on_time`, `delayed`, `early` (a minute or more off schedule), `cancelled`, or `no_service` when no bus is due within the hour. |
 | **Advisories** (`sensor.stop_<stop>_<route>_advisories`) | How many Winnipeg Transit service advisories and system messages affect this stop. An advisory counts when its title or text names the route (e.g. `BLUE`, `43`) or the stop number; every system message counts. Attribute `advisories`: a list of `title`, `body`, `priority` (1 is highest), `category`, `updated_at`, `type` and `matched_by` (`route`, `stop` or `system`), system messages first, then by priority and newest. |
 
+One more sensor covers the whole system, however many stops you add:
+
+| Entity | What it shows |
+|---|---|
+| **Service status** (`sensor.winnipeg_transit_service_status`) | The schedule Winnipeg Transit is running on, as the API reports it: `regular` on a normal day. Attribute `message`: the full text, e.g. "Winnipeg Transit is currently operating regular service". |
+
 Most routes have several destinations (BLUE goes to University of Manitoba or St. Norbert). When you
 pick the route you can follow every bus on it (`BLUE`) or only the buses going to one destination
 (`BLUE → St. Norbert`). A destination stop gets its own entities, such as
@@ -26,7 +32,7 @@ Advisories still match on the route and stop number.
 Destinations come from Winnipeg Transit's schedule periods (the current one runs until April 11, 2027).
 If a new period renames a destination, its stop shows `no_service` all the time: remove it and add it again.
 
-Bus times refresh every 60 seconds; advisories every 10 minutes (one fetch shared by all stops).
+Bus times refresh every 60 seconds; advisories and the service status every 10 minutes (one fetch shared by all stops).
 
 ## Install
 

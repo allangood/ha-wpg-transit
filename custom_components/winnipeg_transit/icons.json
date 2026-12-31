@@ -9,6 +9,9 @@
       },
       "advisories": {
         "default": "mdi:alert"
+      },
+      "service_status": {
+        "default": "mdi:bus-alert"
       }
     }
   }

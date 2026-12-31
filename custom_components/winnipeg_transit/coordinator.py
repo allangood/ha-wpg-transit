@@ -17,6 +17,7 @@ from .api import (
     Advisory,
     Departure,
     InvalidApiKey,
+    ServiceStatus,
     WinnipegTransitClient,
     WinnipegTransitError,
 )
@@ -28,6 +29,7 @@ from .const import (
     DOMAIN,
     LOOKAHEAD,
     LOOKBACK,
+    SERVICE_STATUS_UPDATE_INTERVAL,
     STATUS_CANCELLED,
     STATUS_DELAYED,
     STATUS_EARLY,
@@ -229,9 +231,42 @@ class AdvisoryCoordinator(DataUpdateCoordinator[list[Advisory]]):
         return service + system
 
 
+class ServiceStatusCoordinator(DataUpdateCoordinator[ServiceStatus]):
+    """Fetch the city-wide service status for the whole entry.
+
+    Separate from AdvisoryCoordinator so that one failing doesn't affect the other.
+    """
+
+    config_entry: WinnipegTransitConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: WinnipegTransitConfigEntry,
+        client: WinnipegTransitClient,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} service status",
+            update_interval=SERVICE_STATUS_UPDATE_INTERVAL,
+        )
+        self.client = client
+
+    async def _async_update_data(self) -> ServiceStatus:
+        try:
+            return await self.client.async_get_service_status()
+        except InvalidApiKey as err:
+            raise ConfigEntryAuthFailed("Winnipeg Transit rejected the API key") from err
+        except WinnipegTransitError as err:
+            raise UpdateFailed(str(err)) from err
+
+
 @dataclass
 class WinnipegTransitData:
     """What a loaded entry keeps in runtime_data."""
 
     schedules: dict[str, WinnipegTransitCoordinator]
     advisories: AdvisoryCoordinator
+    service_status: ServiceStatusCoordinator

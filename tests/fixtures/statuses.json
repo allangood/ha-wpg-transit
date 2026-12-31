@@ -1,0 +1,16 @@
+{
+    "statuses": [
+        {
+            "name": "omnibus",
+            "value": "normal",
+            "description": "The current status of the Omnibus Web Services.",
+            "updatedAt": "2026-12-31T07:00:06"
+        },
+        {
+            "name": "schedule",
+            "value": "regular",
+            "message": "Winnipeg Transit is currently operating regular service"
+        }
+    ],
+    "queryTime": "2026-12-31T07:00:05"
+}

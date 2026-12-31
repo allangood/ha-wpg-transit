@@ -105,6 +105,14 @@ class Advisory:
     updated_at: datetime | None
 
 
+@dataclass(frozen=True)
+class ServiceStatus:
+    """The schedule Winnipeg Transit is running on, city-wide ('regular')."""
+
+    value: str
+    message: str | None
+
+
 def parse_time(value: str) -> datetime:
     """Parse an API timestamp (naive, Winnipeg local time) into an aware datetime."""
     parsed = datetime.fromisoformat(value)
@@ -283,6 +291,18 @@ class WinnipegTransitClient:
             ]
         except (KeyError, TypeError, ValueError, AttributeError):
             raise WinnipegTransitError("Unexpected schedule response") from None
+
+    async def async_get_service_status(self) -> ServiceStatus:
+        """The 'schedule' item of statuses (the others describe the web service itself)."""
+        data = await self._get("statuses.json")
+        try:
+            raw = next(s for s in _as_list(data.get("statuses")) if s.get("name") == "schedule")
+            value = _optional_str(raw.get("value"))
+        except (StopIteration, AttributeError):
+            raise WinnipegTransitError("Unexpected statuses response") from None
+        if value is None:
+            raise WinnipegTransitError("Unexpected statuses response")
+        return ServiceStatus(value=value, message=_optional_str(raw.get("message")))
 
     async def async_get_service_advisories(self) -> list[Advisory]:
         data = await self._get("service-advisories.json")

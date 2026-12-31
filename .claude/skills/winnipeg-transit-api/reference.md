@@ -97,6 +97,8 @@ Variant key format: `ROUTE-DIRECTION-SUFFIX` (`BLUE-1-U`). `Variant.route_key` t
 | `holidays` | ✔ live | `{"holidays":[{"date":"2026-12-25","description":"Christmas ","scheduleType":"Sunday"},…]}`. Note the trailing spaces in `description`. |
 | `system-messages` | ✔ live | `{"systemMessages":[],"queryTime":…}`. Always empty so far, so the **item shape is unverified**. The parser takes the title from the first of `title`, `message`, `text`, `description`, the body from `message`, `text` or `body` (when it differs from the title), and drops items with no text. Capture a fixture when one appears. |
 
+`ServiceStatusCoordinator` reads the `schedule` item of `statuses` every 10 min (fixture `tests/fixtures/statuses.json`, captured 2026-12-31). `regular` is the only `value` seen so far, so don't turn it into an enum. Config flow key validation uses `statuses/schedule`.
+
 ## Locations, streets, trip planner (docs, partially live)
 - `locations?lat=&lon=&distance=&max-results=` (distance defaults to 100 m, results to 5) and `locations:forks` (✔ live). Results are addresses, intersections (key `"{key}:{street}@{cross}"`) or monuments.
 - `streets?name=portage&type=&leg=` and `streets:pem`.

@@ -11,6 +11,7 @@ from .api import WinnipegTransitClient
 from .const import SUBENTRY_TYPE_STOP
 from .coordinator import (
     AdvisoryCoordinator,
+    ServiceStatusCoordinator,
     WinnipegTransitConfigEntry,
     WinnipegTransitCoordinator,
     WinnipegTransitData,
@@ -22,13 +23,15 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WinnipegTransitConfigEntry) -> bool:
-    """Create the advisory coordinator and one schedule coordinator per stop subentry."""
+    """Create the advisory and service status coordinators, and one schedule coordinator per stop subentry."""
     client = WinnipegTransitClient(async_get_clientsession(hass), entry.data[CONF_API_KEY])
     # async_refresh (not first_refresh): a failing fetch leaves its sensors unavailable
     # instead of failing setup, and one failing stop must not block the others.
     # An invalid key still starts reauth from inside the coordinator.
     advisories = AdvisoryCoordinator(hass, entry, client)
     await advisories.async_refresh()
+    service_status = ServiceStatusCoordinator(hass, entry, client)
+    await service_status.async_refresh()
     schedules: dict[str, WinnipegTransitCoordinator] = {}
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_TYPE_STOP:
@@ -36,7 +39,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: WinnipegTransitConfigEnt
         coordinator = WinnipegTransitCoordinator(hass, entry, subentry, client)
         await coordinator.async_refresh()
         schedules[subentry_id] = coordinator
-    entry.runtime_data = WinnipegTransitData(schedules=schedules, advisories=advisories)
+    entry.runtime_data = WinnipegTransitData(
+        schedules=schedules, advisories=advisories, service_status=service_status
+    )
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

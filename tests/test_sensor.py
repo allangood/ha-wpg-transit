@@ -21,6 +21,7 @@ from .conftest import (
     schedule_payload,
     scheduled_stop,
     FakeAdvisoryApi,
+    FakeStatusApi,
     service_advisory,
     stop_subentry,
 )
@@ -28,6 +29,7 @@ from .conftest import (
 NEXT_BUS = "sensor.stop_10641_blue_next_bus"
 STATUS = "sensor.stop_10641_blue_status"
 ADVISORIES = "sensor.stop_10641_blue_advisories"
+SERVICE_STATUS = "sensor.winnipeg_transit_service_status"
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -484,3 +486,90 @@ async def test_advisories_attribute_not_recorded(
     entity = hass.data["entity_components"]["sensor"].get_entity(ADVISORIES)
     assert isinstance(entity, AdvisoriesSensor)
     assert "advisories" in entity._state_info["unrecorded_attributes"]
+
+
+async def test_service_status_once_per_entry(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """One sensor on its own device, however many stops there are."""
+    freezer.move_to(NOW)
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    entry = MockConfigEntry(
+        domain="winnipeg_transit",
+        title="Winnipeg Transit",
+        version=2,
+        data={"api_key": "test-api-key"},
+        subentries_data=[stop_subentry(route="BLUE"), stop_subentry(route="FX2")],
+    )
+    await _setup(hass, entry)
+    state = hass.states.get(SERVICE_STATUS)
+    assert state is not None
+    assert state.state == "regular"
+    assert state.attributes["message"] == "Winnipeg Transit is currently operating regular service"
+    assert state.attributes["friendly_name"] == "Winnipeg Transit Service status"
+    assert state.attributes[ATTR_ATTRIBUTION] == "Data provided by permission of Winnipeg Transit"
+
+    registry = er.async_get(hass)
+    entity = registry.async_get(SERVICE_STATUS)
+    assert entity.unique_id == f"{entry.entry_id}_service_status"
+    assert entity.config_subentry_id is None
+    assert entity.device_id != registry.async_get(NEXT_BUS).device_id
+    paths = [url.path for _, url, _, _ in aioclient_mock.mock_calls]
+    assert paths.count("/v4/statuses.json") == 1
+
+
+async def test_service_status_failure_is_isolated_and_recovers(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    status_api: FakeStatusApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    freezer.move_to(NOW)
+    status_api.status = 503
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    assert hass.states.get(SERVICE_STATUS).state == STATE_UNAVAILABLE
+    assert hass.states.get(ADVISORIES).state == "0"
+    assert hass.states.get(STATUS).state == "delayed"
+
+    status_api.status = 200
+    status_api.statuses = [{"name": "schedule", "value": "snow", "message": "Reduced service"}]
+    freezer.tick(timedelta(minutes=10, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    state = hass.states.get(SERVICE_STATUS)
+    assert state.state == "snow"  # a value we have never seen still shows
+    assert state.attributes["message"] == "Reduced service"
+
+
+async def test_service_status_survives_advisory_failure(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    advisory_api: FakeAdvisoryApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    freezer.move_to(NOW)
+    advisory_api.status = 503
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    assert hass.states.get(ADVISORIES).state == STATE_UNAVAILABLE
+    assert hass.states.get(SERVICE_STATUS).state == "regular"
+
+
+async def test_service_status_invalid_key_starts_reauth(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    status_api: FakeStatusApi,
+    freezer: FrozenDateTimeFactory,
+    mock_entry: MockConfigEntry,
+) -> None:
+    freezer.move_to(NOW)
+    status_api.status, status_api.text = 500, "Invalid API Key"
+    aioclient_mock.get(SCHEDULE_URL, json=load_fixture("schedule_blue.json"))
+    await _setup(hass, mock_entry)
+    flows = hass.config_entries.flow.async_progress()
+    assert [flow["context"]["source"] for flow in flows] == ["reauth"]

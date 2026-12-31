@@ -36,6 +36,7 @@ SCHEDULE_URL = f"{BASE}/stops/10641/schedule.json"
 STATUS_URL = f"{BASE}/statuses/schedule.json"
 SERVICE_ADVISORIES_URL = f"{BASE}/service-advisories.json"
 SYSTEM_MESSAGES_URL = f"{BASE}/system-messages.json"
+STATUSES_URL = f"{BASE}/statuses.json"
 STOP_NAME = "Southbound Main at Broadway (Union Station)"
 WPG = ZoneInfo("America/Winnipeg")
 NOW = datetime(2026, 12, 15, 8, 14, 0, tzinfo=WPG)
@@ -166,6 +167,30 @@ class FakeAdvisoryApi:
 
     async def _system(self, method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
         return self._response(url, {"systemMessages": self.system})
+
+
+class FakeStatusApi:
+    """Serves statuses.json from mutable state, for every test (like FakeAdvisoryApi)."""
+
+    def __init__(self, mocker: AiohttpClientMocker) -> None:
+        self._mocker = mocker
+        self.statuses: Any = load_fixture("statuses.json")["statuses"]
+        self.status = 200
+        self.text = ""
+        self.register()
+
+    def register(self) -> None:
+        self._mocker.get(STATUSES_URL, side_effect=self._statuses)
+
+    async def _statuses(self, method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        if self.status != 200:
+            return AiohttpClientMockResponse("GET", url, status=self.status, text=self.text)
+        return AiohttpClientMockResponse("GET", url, json={"statuses": self.statuses})
+
+
+@pytest.fixture(autouse=True)
+def status_api(aioclient_mock: AiohttpClientMocker) -> FakeStatusApi:
+    return FakeStatusApi(aioclient_mock)
 
 
 @pytest.fixture(autouse=True)
